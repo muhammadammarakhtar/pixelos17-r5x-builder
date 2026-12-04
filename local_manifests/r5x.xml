@@ -22,10 +22,4 @@
            remote="ammar_gh"
            revision="android-17"
            clone-depth="1" />
-
-  <!-- Egistec Fingerprint HAL -->
-  <project path="hardware/egistec/fingerprint"
-           name="hardware_egistec_fingerprint"
-           remote="ammar_gh"
-           revision="main" />
 </manifest>
