@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<manifest>
+  <!-- All Realme 5s (RMX1925 / r5x) repositories hosted directly under muhammadammarakhtar -->
+  <remote name="ammar_gh"
+          fetch="https://github.com/muhammadammarakhtar" />
+
+  <!-- Unified Realme 5 Series (r5x) Device Tree adapted for PixelOS Android 17 -->
+  <project path="device/realme/r5x"
+           name="android_device_realme_r5x"
+           remote="ammar_gh"
+           revision="pixelos-17" />
+
+  <!-- Proprietary Vendor Blobs (Realme UI 1.0 C.67+ / trinket) -->
+  <project path="vendor/realme/r5x"
+           name="vendor_realme_r5x"
+           remote="ammar_gh"
+           revision="android-17" />
+
+  <!-- Kernel Source (Linux 4.14.357-openela for SM6125 / trinket with Android 17 BPF & UFFD GC) -->
+  <project path="kernel/realme/r5x"
+           name="kernel_realme_sm6125"
+           remote="ammar_gh"
+           revision="android-17"
+           clone-depth="1" />
+
+  <!-- Egistec Fingerprint HAL -->
+  <project path="hardware/egistec/fingerprint"
+           name="hardware_egistec_fingerprint"
+           remote="ammar_gh"
+           revision="main" />
+</manifest>

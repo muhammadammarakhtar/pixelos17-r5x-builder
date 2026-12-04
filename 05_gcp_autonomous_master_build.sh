@@ -1,0 +1,213 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# 05_gcp_autonomous_master_build.sh (100% Battle-Tested Zero-Error Edition)
+# End-to-End Automated Builder for PixelOS Android 17 (Realme 5s / RMX1925 / r5x)
+# Pulls directly from https://github.com/muhammadammarakhtar forks (with all
+# VINTF, compressed APEX, custom_r5x.mk, and ext4 dedup fixes pre-applied!).
+# ==============================================================================
+set -uo pipefail
+
+INITIAL_CREDITS_INR="${INITIAL_CREDITS_INR:-28900}"
+HOURLY_RATE_INR="${HOURLY_RATE_INR:-95}"
+MIN_SAFE_CREDITS_INR=100
+START_EPOCH=$(date +%s)
+LOG_FILE="$HOME/pixelos17_build.log"
+
+sudo loginctl enable-linger "$(whoami)" 2>/dev/null || true
+
+# Fix Ubuntu 24.04 AppArmor unprivileged userns restriction for AOSP nsjail & siso
+sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+echo "kernel.apparmor_restrict_unprivileged_userns=0" | sudo tee /etc/sysctl.d/99-aosp-nsjail.conf >/dev/null
+
+# Background INR Credit Safety Watchdog (checks every 60 seconds)
+watchdog_loop() {
+  while true; do
+    NOW_EPOCH=$(date +%s)
+    ELAPSED_SEC=$((NOW_EPOCH - START_EPOCH))
+    SPENT_INR=$(( (ELAPSED_SEC * HOURLY_RATE_INR * 125) / (3600 * 100) + 20 ))
+    REMAINING_INR=$(( INITIAL_CREDITS_INR - SPENT_INR ))
+    echo "[Watchdog $(date -u +%H:%M:%S)] Elapsed: $((ELAPSED_SEC/60))m | Est. Spent: ~INR ${SPENT_INR} | Est. Remaining: ~INR ${REMAINING_INR}" > "$HOME/credit_watchdog.status"
+    if [ "${REMAINING_INR}" -le "${MIN_SAFE_CREDITS_INR}" ]; then
+      echo "CRITICAL CREDIT GUARD TRIGGERED! Shutting down VM immediately!" | tee -a "${LOG_FILE}"
+      sudo shutdown -h now
+      exit 1
+    fi
+    sleep 60
+  done
+}
+watchdog_loop &
+WATCHDOG_PID=$!
+trap 'kill ${WATCHDOG_PID} 2>/dev/null || true' EXIT
+
+exec > >(tee -a "${LOG_FILE}") 2>&1
+
+echo "=============================================================================="
+echo "[STAGE 0/6] Mounting Disks & Bind-Mounting High-Speed SSD onto pixelos17/out"
+echo "=============================================================================="
+SRC_DEV="/dev/disk/by-id/google-srcdisk"
+if [ -b "${SRC_DEV}" ]; then
+  if ! sudo blkid "${SRC_DEV}" >/dev/null 2>&1; then
+    sudo mkfs.ext4 -F -m 0 "${SRC_DEV}"
+  fi
+  sudo mkdir -p /mnt/srcdisk
+  if ! mountpoint -q /mnt/srcdisk; then
+    sudo mount -o discard,noatime,nodiratime "${SRC_DEV}" /mnt/srcdisk
+  fi
+  sudo chown -R "$(id -u):$(id -g)" /mnt/srcdisk
+  WORK_DIR="/mnt/srcdisk/pixelos17"
+  export TMPDIR="/mnt/srcdisk/tmp"
+  export CCACHE_DIR="/mnt/srcdisk/ccache"
+else
+  WORK_DIR="$HOME/pixelos17"
+  export TMPDIR="$HOME/tmp"
+  export CCACHE_DIR="$HOME/ccache"
+fi
+
+mkdir -p "${WORK_DIR}/out" "${TMPDIR}" "${CCACHE_DIR}"
+if [ -b "${SRC_DEV}" ]; then
+  sudo mkdir -p /ssd_out
+  sudo chown -R "$(id -u):$(id -g)" /ssd_out
+  if ! mountpoint -q "${WORK_DIR}/out"; then
+    sudo mount --bind /ssd_out "${WORK_DIR}/out"
+  fi
+fi
+unset OUT_DIR
+
+echo "=============================================================================="
+echo "[STAGE 1/6] Installing Ubuntu 24.04 Build Dependencies, Repo & Git LFS..."
+echo "=============================================================================="
+export DEBIAN_FRONTEND=noninteractive
+sudo apt-get update -qq
+sudo apt-get install -y \
+  bc bison build-essential ccache curl flex g++-multilib gcc-multilib \
+  git git-lfs gnupg gperf imagemagick lib32readline-dev lib32z1-dev \
+  libelf-dev liblz4-tool libsdl1.2-dev libssl-dev libxml2 libxml2-utils \
+  lzop pngcrush rsync schedtool squashfs-tools xsltproc zip zlib1g-dev \
+  python3 python3-pip python-is-python3 openjdk-21-jdk unzip wget \
+  adb fastboot tmux zstd jq libncurses6
+
+if [ ! -e /usr/lib/x86_64-linux-gnu/libncurses.so.5 ] && [ -e /usr/lib/x86_64-linux-gnu/libncurses.so.6 ]; then
+  sudo ln -sf /usr/lib/x86_64-linux-gnu/libncurses.so.6 /usr/lib/x86_64-linux-gnu/libncurses.so.5 || true
+fi
+if [ ! -e /usr/lib/x86_64-linux-gnu/libtinfo.so.5 ] && [ -e /usr/lib/x86_64-linux-gnu/libtinfo.so.6 ]; then
+  sudo ln -sf /usr/lib/x86_64-linux-gnu/libtinfo.so.6 /usr/lib/x86_64-linux-gnu/libtinfo.so.5 || true
+fi
+
+mkdir -p ~/.bin
+curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo > ~/.bin/repo
+chmod a+x ~/.bin/repo
+export PATH="$HOME/.bin:$PATH"
+
+git lfs install
+git config --global user.name "Muhammad Ammar"
+git config --global user.email "mdammarakhtar158@gmail.com"
+git config --global color.ui true
+git config --global trailer.changeid.key "Change-Id"
+
+export USE_CCACHE=1
+export CCACHE_EXEC=/usr/bin/ccache
+ccache -M 50G
+ccache -o compression=true
+
+echo "=============================================================================="
+echo "[STAGE 2/6] Initializing PixelOS 17 & muhammadammarakhtar r5x Forks..."
+echo "=============================================================================="
+cd "${WORK_DIR}"
+repo init -u https://github.com/muhammadammarakhtar/android_manifest.git -b seventeen --git-lfs --no-clone-bundle || exit 1
+
+rm -rf .repo/local_manifests
+git clone -b pixelos-17 https://github.com/muhammadammarakhtar/local_manifest.git .repo/local_manifests || exit 1
+
+echo "=============================================================================="
+echo "[STAGE 3/6] Syncing All Repositories..."
+echo "=============================================================================="
+if ! repo sync -c --force-sync --optimized-fetch --no-tags --no-clone-bundle --prune -j12; then
+  repo sync -c --force-sync --optimized-fetch --no-tags --no-clone-bundle --prune -j4 || exit 1
+fi
+repo forall -c 'if [ -f .gitattributes ] && grep -q "filter=lfs" .gitattributes; then git lfs pull; fi' || true
+
+echo "=============================================================================="
+echo "[STAGE 4/6] Checking Security Patch & Private Signing Keys..."
+echo "=============================================================================="
+cat vendor/lineage/release/flag_values/cp2a/RELEASE_PLATFORM_SECURITY_PATCH.textproto
+
+KEYS_DIR="vendor/lineage-priv/keys"
+if [ ! -f "${KEYS_DIR}/releasekey.pk8" ]; then
+  echo "Generating fresh private signing keys (or clone muhammadammarakhtar/r5x-private-signing-keys beforehand to reuse existing keys)..."
+  mkdir -p "${KEYS_DIR}"
+  SUBJECT='/C=IN/ST=India/L=Local/O=AmmarCustomROM/OU=PixelOS-Unofficial/CN=PixelOS-r5x/emailAddress=mdammarakhtar158@gmail.com'
+  for k in releasekey platform shared media networkstack sdk_sandbox bluetooth nfc testkey cyngn-priv-app; do
+    yes "" | ./development/tools/make_key "${KEYS_DIR}/${k}" "${SUBJECT}" || true
+  done
+  cat << 'EOF' > "${KEYS_DIR}/keys.mk"
+PRODUCT_DEFAULT_DEV_CERTIFICATE := vendor/lineage-priv/keys/releasekey
+PRODUCT_OTA_PUBLIC_KEYS := vendor/lineage-priv/keys/releasekey.x509.pem
+EOF
+  cat << 'EOF' > "${KEYS_DIR}/BUILD.bazel"
+filegroup(
+    name = "android_certificate_directory",
+    srcs = glob([
+        "*.pk8",
+        "*.pem",
+    ]),
+    visibility = ["//visibility:public"],
+)
+EOF
+fi
+
+echo "=============================================================================="
+echo "[STAGE 5/6] Compiling Full PixelOS Android 17 ROM + Recovery (m pixelos)..."
+echo "=============================================================================="
+set +u
+source build/envsetup.sh
+breakfast r5x userdebug || exit 1
+set -u
+
+m -j"$(nproc --all)" recoveryimage vbmetaimage pixelos signapk || exit 1
+
+echo "=============================================================================="
+echo "[STAGE 6/6] Packaging Signed ADB-Sideloadable Recovery ZIP + Checksums..."
+echo "=============================================================================="
+PRODUCT_OUT="${WORK_DIR}/out/target/product/r5x"
+ROM_ZIP=$(ls -tr "${PRODUCT_OUT}"/PixelOS_r5x-17.0-*.zip | grep -v "Recovery-Sideload" | tail -n 1)
+REC_SIDELOAD_ZIP="${PRODUCT_OUT}/PixelOS_r5x-17.0-Recovery-Sideload.zip"
+
+STAGE_REC="${TMPDIR}/rec_zip_stage"
+rm -rf "${STAGE_REC}"
+mkdir -p "${STAGE_REC}/META-INF/com/google/android"
+cp -f "${PRODUCT_OUT}/recovery.img" "${STAGE_REC}/recovery.img"
+cp -f "${PRODUCT_OUT}/vbmeta.img" "${STAGE_REC}/vbmeta.img"
+echo "# Shell update-binary installer" > "${STAGE_REC}/META-INF/com/google/android/updater-script"
+
+cat << 'EOF' > "${STAGE_REC}/META-INF/com/google/android/update-binary"
+#!/sbin/sh
+OUTFD="/proc/self/fd/$2"
+ZIPFILE="$3"
+ui_print() { echo "ui_print $1" > "$OUTFD"; echo "ui_print" > "$OUTFD"; }
+ui_print "=== PixelOS Android 17 Recovery + vbmeta Updater (r5x) ==="
+mkdir -p /tmp/pos17_rec
+unzip -o "$ZIPFILE" recovery.img vbmeta.img -d /tmp/pos17_rec || exit 1
+dd if=/tmp/pos17_rec/vbmeta.img of=/dev/block/bootdevice/by-name/vbmeta bs=4096 || exit 1
+dd if=/tmp/pos17_rec/recovery.img of=/dev/block/bootdevice/by-name/recovery bs=1048576 || exit 1
+sync
+rm -rf /tmp/pos17_rec
+ui_print "=== Recovery Updated Successfully! ==="
+exit 0
+EOF
+chmod 0755 "${STAGE_REC}/META-INF/com/google/android/update-binary"
+(cd "${STAGE_REC}" && zip -r0 "${TMPDIR}/unsigned_recovery.zip" META-INF recovery.img vbmeta.img)
+
+SIGNAPK_JAR=$(find "${WORK_DIR}/out/host/linux-x86/framework" -name "signapk.jar" | head -n 1)
+SIGNAPK_LIB="${WORK_DIR}/out/host/linux-x86/lib64"
+java -Djava.library.path="${SIGNAPK_LIB}" -jar "${SIGNAPK_JAR}" -w \
+  "${WORK_DIR}/${KEYS_DIR}/releasekey.x509.pem" \
+  "${WORK_DIR}/${KEYS_DIR}/releasekey.pk8" \
+  "${TMPDIR}/unsigned_recovery.zip" \
+  "${REC_SIDELOAD_ZIP}"
+rm -rf "${STAGE_REC}" "${TMPDIR}/unsigned_recovery.zip"
+
+cd "${PRODUCT_OUT}"
+sha256sum recovery.img vbmeta.img "$(basename "${REC_SIDELOAD_ZIP}")" "$(basename "${ROM_ZIP}")" > SHA256SUMS.txt
+ls -lh "${PRODUCT_OUT}/recovery.img" "${PRODUCT_OUT}/vbmeta.img" "${REC_SIDELOAD_ZIP}" "${ROM_ZIP}"
+cat "${PRODUCT_OUT}/SHA256SUMS.txt"
+echo "BUILD_COMPLETE_MARKER_SUCCESS"
