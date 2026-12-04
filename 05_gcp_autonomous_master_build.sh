@@ -132,6 +132,10 @@ echo "==========================================================================
 cat vendor/lineage/release/flag_values/cp2a/RELEASE_PLATFORM_SECURITY_PATCH.textproto
 
 KEYS_DIR="vendor/lineage-priv/keys"
+if [ ! -f "${KEYS_DIR}/releasekey.pk8" ] && [ -f "$HOME/private_signing_keys_DO_NOT_SHARE.tar.gz" ]; then
+  echo "Restoring existing private RSA signing keys from $HOME/private_signing_keys_DO_NOT_SHARE.tar.gz..."
+  tar -xzf "$HOME/private_signing_keys_DO_NOT_SHARE.tar.gz" -C "${WORK_DIR}"
+fi
 if [ ! -f "${KEYS_DIR}/releasekey.pk8" ]; then
   echo "Generating fresh private signing keys (or clone muhammadammarakhtar/r5x-private-signing-keys beforehand to reuse existing keys)..."
   mkdir -p "${KEYS_DIR}"
