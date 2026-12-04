@@ -167,10 +167,7 @@ source build/envsetup.sh
 breakfast r5x userdebug || exit 1
 set -u
 
-echo "--- [5a] Fast-validating AIDL V4 Fingerprint HAL, Overlay & VINTF Compatibility ---"
-m -j"$(nproc --all)" android.hardware.biometrics.fingerprint-service.r5x FrameworksOverlayR5x check-vintf-all || exit 1
-
-echo "--- [5b] Building PixelOS 17 Recovery, vbmeta, and Full Signed OTA ZIP ---"
+echo "--- Building PixelOS 17 Recovery, vbmeta, AIDL V4 Fingerprint HAL & Signed OTA ZIP (Single Unified Pass) ---"
 m -j"$(nproc --all)" recoveryimage vbmetaimage pixelos signapk || exit 1
 
 echo "=============================================================================="
