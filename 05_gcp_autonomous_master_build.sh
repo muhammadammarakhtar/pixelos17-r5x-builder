@@ -7,7 +7,7 @@
 # ==============================================================================
 set -uo pipefail
 
-INITIAL_CREDITS_INR="${INITIAL_CREDITS_INR:-28900}"
+INITIAL_CREDITS_INR="${INITIAL_CREDITS_INR:-27700}"
 HOURLY_RATE_INR="${HOURLY_RATE_INR:-95}"
 MIN_SAFE_CREDITS_INR=100
 START_EPOCH=$(date +%s)
