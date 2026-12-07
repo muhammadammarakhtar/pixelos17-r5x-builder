@@ -127,9 +127,20 @@ fi
 repo forall -c 'if [ -f .gitattributes ] && grep -q "filter=lfs" .gitattributes; then git lfs pull; fi' || true
 
 echo "=============================================================================="
-echo "[STAGE 4/6] Checking Security Patch & Private Signing Keys..."
+echo "[STAGE 4/6] Checking Security Patch, Kernel Bootability Gate & Signing Keys..."
 echo "=============================================================================="
 cat vendor/lineage/release/flag_values/cp2a/RELEASE_PLATFORM_SECURITY_PATCH.textproto
+
+# Hard Kernel Bootability Gate (prevents T+12s init/netd/clone3 reboot-to-bootloader forever)
+if ! grep -q '^CONFIG_CRYPTO_SHA1=y' kernel/realme/r5x/arch/arm64/configs/r5x_defconfig; then
+  echo "FATAL KERNEL GATE: CONFIG_CRYPTO_SHA1=y is missing from r5x_defconfig (breaks Android netd XFRM / fscrypt boot)!"
+  exit 1
+fi
+if grep -q 'SYSCALL_DEFINE2(clone3' kernel/realme/r5x/kernel/fork.c && ! grep -q 'CLONE_INTO_CGROUP' kernel/realme/r5x/kernel/fork.c; then
+  echo "FATAL KERNEL GATE: Partial clone3() backport without CLONE_INTO_CGROUP detected in kernel/fork.c (causes Android 17+ init/libprocessgroup EINVAL reboot-to-bootloader)!"
+  exit 1
+fi
+echo "[KERNEL GATE PASSED] CONFIG_CRYPTO_SHA1=y present and no broken partial clone3() backport."
 
 KEYS_DIR="vendor/lineage-priv/keys"
 if [ ! -f "${KEYS_DIR}/releasekey.pk8" ] && [ -f "$HOME/private_signing_keys_DO_NOT_SHARE.tar.gz" ]; then

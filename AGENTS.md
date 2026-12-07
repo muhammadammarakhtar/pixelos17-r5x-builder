@@ -17,8 +17,11 @@ Whenever patching a new **Monthly Android Security Bulletin (ASB)**, performing 
 3. Sync and integrate all upstream device, vendor, and kernel changes into:
    - `muhammadammarakhtar/android_device_realme_r5x`
    - `muhammadammarakhtar/vendor_realme_r5x`
-   - `muhammadammarakhtar/kernel_realme_sm6125`
-   while preserving all verified `r5x` fixes (`aidl/fingerprint` V4 `hat.version = 0` + cancel sync + lockout init, `custom_r5x.mk`, `BOARD_EXT4_SHARE_DUP_BLOCKS := true`, `lahaina` Adreno + `displayservice@1.0`, `get_params()` + `uclamp` + `clone3()` + BPF/UFFD kernel configs).
+   - `muhammadammarakhtar/kernel_realme_sm6125` (pinned to proven booting `204bb51dd76f` baseline)
+   while preserving all verified `r5x` fixes (`aidl/fingerprint` V4 `hat.version = 0` + cancel sync + lockout init, `custom_r5x.mk`, `BOARD_EXT4_SHARE_DUP_BLOCKS := true`, `lahaina` Adreno + `displayservice@1.0`, `qpnp-qg` battery SOC fix, and Android 17 BPF/UFFD configs).
+   - **CRITICAL KERNEL BOOTABILITY GUARDRAIL (NEVER VIOLATE):**
+     1) **NEVER** drop `CONFIG_CRYPTO_SHA1=y` from `arch/arm64/configs/r5x_defconfig` (upstream `da267dd3f8ac` dropped it, breaking Android `netd` XFRM `hmac(sha1)` / `fscrypt` and triggering `reboot,bootloader` at `T+12s`).
+     2) **NEVER** merge partial `clone3()` backports into Linux `4.14` unless full Linux `5.7` `CLONE_INTO_CGROUP` (`0x200000000ULL`) + cgroup v2 `clone_args` support is also backported and live-tested via `fastboot flash boot` first (wiring `__NR_clone3` without `CLONE_INTO_CGROUP` makes `clone3()` return `-EINVAL` instead of `-ENOSYS`, crashing Android 17+ `init` / `libprocessgroup` into `bootloader` at `T+12s`). `05_gcp_autonomous_master_build.sh` enforces both checks automatically as a hard pre-build gate.
 
 ## Phase 3 — Live ADB Test First & Save 100% Permanently to GitHub BEFORE Building
 1. **Live ADB Pre-Test:** Whenever a fix, property, script, overlay, or binary behavior can be tested live via `C:\r5x_pixelos17\platform-tools\adb.exe` on the connected Realme 5s (`serial: 180fe330`), test and confirm it passes live on the device **first**.
