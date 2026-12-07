@@ -2,20 +2,21 @@
 
 This repository contains the end-to-end automated cloud builder, local manifests, and permanent Android 17 engineering documentation for **Realme 5s (`RMX1925` / unified codename `r5x`, Qualcomm `SM6125` / `trinket`)**.
 
-## Mandatory 5-Stage Engineering & Update Chronology
+## Mandatory Engineering, Monthly Security Patch & Major OS Upgrade Chronology
 
-Every future bugfix, kernel patch, vendor update, or ROM modification **MUST** strictly follow this exact order:
+Every future **Monthly Security Patch (ASB)**, **Major Android OS / QPR Upgrade**, or **Bugfix** **MUST** strictly follow this exact chronological order (see `AGENTS.md` for full enforcement rules):
 
-1. **Stage 1 — Live Device Diagnosis & Live ADB Test First:**
-   - Diagnose and test candidate fixes live on the connected Realme 5s (`serial: 180fe330`) via ADB whenever runtime-testable (`adb logcat`, `dumpsys`, properties, HAL inspection, SELinux audit) and confirm the root cause and fix behavior pass cleanly before touching any cloud build.
-2. **Stage 2 — Save Permanently to `github.com/muhammadammarakhtar/*` First:**
-   - Commit and push every verified source change permanently to the corresponding repository under `https://github.com/muhammadammarakhtar` **before** launching any ROM/kernel compilation. Never build from ephemeral unpushed VM edits.
-3. **Stage 3 — Clean Cloud Build From GitHub:**
-   - Launch `05_gcp_autonomous_master_build.sh`, pulling strictly from `github.com/muhammadammarakhtar/*` and signing with the private RSA `release-keys` (`muhammadammarakhtar/r5x-private-signing-keys`, strictly private).
-4. **Stage 4 — SHA-256 Verified Download & Immediate Zero-Leak Cloud Teardown:**
-   - Download `recovery.img`, `vbmeta.img`, `PixelOS_r5x-17.0-Recovery-Sideload.zip`, and `PixelOS_r5x-17.0-YYYYMMDD-HHMM.zip`, verify every SHA-256 checksum against `SHA256SUMS.txt`, immediately delete all GCP VMs and disks (`0` remaining), and unlink GCP billing (`billingEnabled: false`).
-5. **Stage 5 — ADB Sideload Flash & 100% Post-Flash Live Device Audit:**
-   - Flash updated Recovery + ROM via ADB sideload and verify all subsystems and target bugfixes live via ADB (`0` crashes, `0` SELinux denials). If any error is reported later, repeat from **Stage 1**.
+1. **Stage 1 — Extract & Sync Official PixelOS Upstream (`PixelOS-AOSP` & `PixelOS-Devices`) First:**
+   - Pull the latest monthly security patches (`RELEASE_PLATFORM_SECURITY_PATCH`), framework/vendor/aconfig updates, changelogs, and official Qualcomm device adaptations from `https://github.com/PixelOS-AOSP` and `https://github.com/PixelOS-Devices`, merging them into `muhammadammarakhtar/android_manifest` and `muhammadammarakhtar/android_vendor_lineage` while preserving required `r5x` fixes.
+2. **Stage 2 — Audit & Fork All Upstream Realme `r5x` / `RMX1925` Modules & Dependencies:**
+   - Audit official `r5x` / `trinket` / `SM6125` GitHub orgs (`realme-trinket-devs`, `PixelOS-Devices`, `LineageOS` `sm6125`/`qcom`, and active `r5x` maintainers) for any new modules, HALs, proprietary blobs, kernel commits, configs, or Realme 5s (`RMX1925`)-exclusive changes.
+   - Fork any newly required repository/dependency directly into `https://github.com/muhammadammarakhtar/*`, wire it into `muhammadammarakhtar/local_manifest` (`r5x.xml`), and merge upstream updates into `android_device_realme_r5x`, `vendor_realme_r5x`, and `kernel_realme_sm6125`.
+3. **Stage 3 — Live Device Diagnosis/Test via ADB & Permanent Push to `github.com/muhammadammarakhtar/*` BEFORE Building:**
+   - Test candidate runtime fixes live on the connected Realme 5s (`serial: 180fe330`) via ADB first whenever runtime-testable, then commit (LF line endings) and push **every** upstream sync, new forked dependency, and fix permanently to `https://github.com/muhammadammarakhtar/*` **before** launching any ROM/kernel compilation.
+4. **Stage 4 — Clean Cloud Build From GitHub, SHA-256 Download & Zero-Leak Cloud Teardown:**
+   - Launch `05_gcp_autonomous_master_build.sh` pulling strictly from `github.com/muhammadammarakhtar/*` and signing with private RSA `release-keys` (`muhammadammarakhtar/r5x-private-signing-keys`), verify all SHA-256 checksums against `SHA256SUMS.txt`, immediately delete all GCP VMs and disks (`0` remaining), and unlink GCP billing (`billingEnabled: false`).
+5. **Stage 5 — ADB Sideload Flash, 100% Deep Live Audit & Closed-Loop Bugfix Cycle:**
+   - Flash updated Recovery + ROM via ADB sideload and audit 100% of subsystems and bugfixes live via ADB (`0` crashes, `0` SELinux denials). If any error is encountered or reported later, fix & test live via ADB → save permanently to `github.com/muhammadammarakhtar/*` → rebuild → tear down cloud → flash & re-verify live.
 
 ---
 

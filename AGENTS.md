@@ -1,15 +1,36 @@
-# Mandatory Engineering Rules for PixelOS 17 (`r5x` / Realme 5s `RMX1925`)
+# Mandatory Engineering & Future Upgrade Rules for PixelOS (`r5x` / Realme 5s `RMX1925`)
 
-Whenever fixing any bug, updating any component, or building PixelOS for Realme 5s (`RMX1925` / `r5x`), **ALWAYS** obey this strict chronological pipeline without exception:
+Whenever patching a new **Monthly Android Security Bulletin (ASB)**, performing a **Major OS / QPR Upgrade**, or fixing any bug on **Realme 5s (`RMX1925` / unified codename `r5x`, Qualcomm `SM6125` / `trinket`)**, **ALWAYS** execute this exact chronological pipeline without exception:
 
-1. **Test Live via ADB First:**
-   - Connect to the physical Realme 5s (`180fe330`) via `C:\r5x_pixelos17\platform-tools\adb.exe`.
-   - Reproduce/inspect logs, test any runtime-verifiable hypothesis or patch live on the device first, and confirm it passes before committing.
-2. **Commit & Push Permanently to GitHub (`github.com/muhammadammarakhtar/*`) BEFORE Building:**
-   - Every fix across manifest, framework/vendor (`android_vendor_lineage`), device tree (`android_device_realme_r5x`), proprietary blobs (`vendor_realme_r5x`), kernel (`kernel_realme_sm6125`), or builder scripts (`pixelos17-r5x-builder`) MUST be committed (using LF line endings) and pushed permanently to `https://github.com/muhammadammarakhtar` **prior** to starting any ROM build.
-   - Keep `muhammadammarakhtar/r5x-private-signing-keys` strictly **private** and sign all builds with the same RSA `release-keys`.
-3. **Build Cleanly From GitHub & Conserve Cloud Credits:**
-   - Pull strictly from `github.com/muhammadammarakhtar/*` during cloud builds.
-   - Never leave any GCP VM, persistent disk, or active billing link running after downloading and SHA-256 verifying deliverables (`0` instances, `0` disks, `billingEnabled: false`).
-4. **Flash & Verify 100% Live via ADB:**
-   - Flash updated Recovery + ROM via ADB sideload, wait for boot completion, and audit every fixed component and hardware/software subsystem live via ADB (`0` crashes, `0` SELinux `avc: denied`). No root and no Play Integrity/attestation spoofing.
+## Phase 1 — Extract & Sync Everything From Official PixelOS GitHub First
+1. Inspect `https://github.com/PixelOS-AOSP` and `https://github.com/PixelOS-Devices`:
+   - Fetch the latest branch/tag, `android_manifest` (`default.xml` + `snippets/pixelos.xml`), `android_vendor_lineage` (`RELEASE_PLATFORM_SECURITY_PATCH`, `aconfig` release flag values, build/soong rules), `vendor_custom`, and official PixelOS changelogs.
+   - Review what official PixelOS maintainers changed across officially supported Qualcomm devices (new HAL interfaces, VINTF entries, SEPolicy rules, APEX/system properties, overlay migrations, deprecation removals) so `r5x` receives 100% of official PixelOS features, security patches, and platform fixes.
+2. Merge/rebase the upstream `PixelOS-AOSP` updates into `muhammadammarakhtar/android_manifest` and `muhammadammarakhtar/android_vendor_lineage`, preserving required Realme 5s (`r5x` / Linux `4.14`) overrides (`native_app_zygote=DISABLED`, `native_framework_prototype=DISABLED`, PCC `UID 30119` flags `DISABLED`, etc.) unless proven resolved live on hardware.
+
+## Phase 2 — Audit & Fork All Upstream Realme `r5x` / `RMX1925` Modules & Dependencies
+1. Search and audit all official Realme `r5x` / `trinket` / `SM6125` upstream sources across GitHub (including `realme-trinket-devs`, `PixelOS-Devices`, `LineageOS` `sm6125`/`trinket`/`qcom` hardware repos, and active `r5x`/`RMX1925` maintainers):
+   - Identify **every** new commit, Realme 5s (`RMX1925`)-specific config/audio/camera/sensor/NFC/biometric change, proprietary blob update, kernel patch (`4.14` / BPF / scheduler / binder / memory), SEPolicy addition, or newly split external module/repository dependency (`hardware/*`, `vendor/*`, `packages/resources/devicesettings`, etc.).
+2. If upstream introduces any new repository, HAL module, or dependency required for `r5x` / `RMX1925`:
+   - **Fork or create that repository directly under `https://github.com/muhammadammarakhtar/*`** first.
+   - Register it in `muhammadammarakhtar/local_manifest` (`r5x.xml`) and/or `muhammadammarakhtar/android_manifest`.
+3. Sync and integrate all upstream device, vendor, and kernel changes into:
+   - `muhammadammarakhtar/android_device_realme_r5x`
+   - `muhammadammarakhtar/vendor_realme_r5x`
+   - `muhammadammarakhtar/kernel_realme_sm6125`
+   while preserving all verified `r5x` fixes (`aidl/fingerprint` V4 `hat.version = 0` + cancel sync + lockout init, `custom_r5x.mk`, `BOARD_EXT4_SHARE_DUP_BLOCKS := true`, `lahaina` Adreno + `displayservice@1.0`, `get_params()` + `uclamp` + `clone3()` + BPF/UFFD kernel configs).
+
+## Phase 3 — Live ADB Test First & Save 100% Permanently to GitHub BEFORE Building
+1. **Live ADB Pre-Test:** Whenever a fix, property, script, overlay, or binary behavior can be tested live via `C:\r5x_pixelos17\platform-tools\adb.exe` on the connected Realme 5s (`serial: 180fe330`), test and confirm it passes live on the device **first**.
+2. **GitHub First (Zero Unpushed Builds):** Commit (strictly LF `\n` line endings) and push **every single synced upstream update, newly forked dependency, manifest change, and fix** permanently to `https://github.com/muhammadammarakhtar/*` **before** launching any ROM or kernel build.
+3. Keep `muhammadammarakhtar/r5x-private-signing-keys` strictly **private** and sign every build with the exact same RSA `release-keys` so seamless OTA upgrades work without data wipe.
+
+## Phase 4 — Clean Cloud Build From GitHub, SHA-256 Download & Zero-Leak Cloud Teardown
+1. Run `05_gcp_autonomous_master_build.sh`, pulling **100% from `github.com/muhammadammarakhtar/*`**.
+2. Download `recovery.img`, `vbmeta.img`, `PixelOS_r5x-17.0-Recovery-Sideload.zip` (or current Android version equivalent), and the signed OTA ROM `.zip`, verifying every SHA-256 hash against `SHA256SUMS.txt`.
+3. **Immediate Cloud Teardown:** Delete all GCP VM instances and persistent disks (`0` instances, `0` disks) and unlink GCP billing (`billingEnabled: false`) immediately after download verification.
+
+## Phase 5 — ADB Flash, 100% Deep Live Verification & Closed-Loop Error Resolution
+1. Flash updated Recovery + ROM via ADB sideload and wait for `sys.boot_completed=1`.
+2. Perform a **100% deep live hardware & software ADB audit** (`logcat -b crash`, `dumpsys dropbox`, `dmesg` SELinux `avc: denied`, WebView/Chrome/Google App, Android System Intelligence, Fingerprint `FPC F_1511` / `Egistec E_520`, Camera, Audio, Wi-Fi/BT, RIL/IMS, GPS, Sensors, DRM Widevine, HW Codecs, Thermal, Battery/Charging). No root and no Play Integrity/attestation spoofing.
+3. **Closed-Loop Bugfix Rule:** If any build error or runtime bug is encountered—or reported later by the user—immediately diagnose and test the fix live via ADB first (Phase 3.1) → commit & push permanently to `github.com/muhammadammarakhtar/*` (Phase 3.2) → rebuild cleanly from GitHub (Phase 4) → flash & verify 100% live (Phase 5).
