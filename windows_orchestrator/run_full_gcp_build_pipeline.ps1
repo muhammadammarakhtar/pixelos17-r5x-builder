@@ -36,6 +36,14 @@ function Wait-For-LocalInternet {
     }
 }
 
+function Stop-PreserveFinishedBuild($zone) {
+    Wait-For-LocalInternet
+    Log "[PRESERVE-BUILD GUARD] Build is 100% COMPLETE on VM, so STOPPING (NOT deleting!) pixelos17-monster in $zone to drop CPU/RAM cost to 0 while keeping finished ROM safe on disk!"
+    if ($zone) {
+        & $gcloud compute instances stop pixelos17-monster --zone=$zone --project=$proj --quiet 2>&1 | ForEach-Object { Log "  $_" }
+    }
+}
+
 function Safe-Teardown($zone) {
     for ($attempt = 1; $attempt -le 20; $attempt++) {
         Wait-For-LocalInternet
@@ -314,8 +322,8 @@ for ($sTry = 1; $sTry -le 6; $sTry++) {
     Start-Sleep -Seconds 10
 }
 if (-not (Test-Path "$destDir\SHA256SUMS.txt")) {
-    Log "[FATAL] Failed to fetch SHA256SUMS.txt!"
-    Safe-Teardown $activeZone
+    Log "[FATAL] Failed to fetch SHA256SUMS.txt after completed build! Stopping VM (preserving finished ROM on disk)..."
+    Stop-PreserveFinishedBuild $activeZone
     exit 4
 }
 
@@ -329,8 +337,8 @@ foreach ($line in $sumLines) {
     $remoteMB = if ($remoteBytesRaw -match "^\d+$") { [math]::Max(0.1, [math]::Round([double]$remoteBytesRaw / 1MB, 1)) } else { 100.0 }
 
     if (-not (Download-VerifiedFile $ip $activeZone "${prodOut}/${fileName}" $localPath $expectedHash $remoteMB)) {
-        Log "[FATAL] Could not download & verify $fileName after 6 attempts + gcloud fallback!"
-        Safe-Teardown $activeZone
+        Log "[FATAL] Could not download & verify $fileName after 6 attempts + gcloud fallback! Stopping VM (preserving finished ROM on disk)..."
+        Stop-PreserveFinishedBuild $activeZone
         exit 5
     }
 }

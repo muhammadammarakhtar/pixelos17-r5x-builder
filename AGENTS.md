@@ -28,10 +28,13 @@ Whenever patching a new **Monthly Android Security Bulletin (ASB)**, performing 
 2. **GitHub First (Zero Unpushed Builds):** Commit (strictly LF `\n` line endings) and push **every single synced upstream update, newly forked dependency, manifest change, and fix** permanently to `https://github.com/muhammadammarakhtar/*` **before** launching any ROM or kernel build.
 3. Keep `muhammadammarakhtar/r5x-private-signing-keys` strictly **private** and sign every build with the exact same RSA `release-keys` so seamless OTA upgrades work without data wipe.
 
-## Phase 4 — Clean Cloud Build From GitHub at Maximum VM Potential, SHA-256 Download & Zero-Leak Cloud Teardown
-1. Run `05_gcp_autonomous_master_build.sh` at maximum VM hardware potential (all vCPUs, `performance` CPU governor, high RAM writeback cache `vm.dirty_ratio=40`, SSD `out` bind-mount), pulling **100% from `github.com/muhammadammarakhtar/*`**.
-2. Download `recovery.img`, `vbmeta.img`, `PixelOS_r5x-17.0-Recovery-Sideload.zip` (or current Android version equivalent), and the signed OTA ROM `.zip`, verifying every SHA-256 hash against `SHA256SUMS.txt`.
-3. **Immediate Cloud Teardown:** Delete all GCP VM instances and persistent disks (`0` instances, `0` disks) and unlink GCP billing (`billingEnabled: false`) immediately after download verification.
+## Phase 4 — Clean Cloud Build From GitHub at Maximum VM Potential, Zero-Wasted-Build Download Protection & Zero-Leak Cloud Teardown
+1. **Always Maximum Hardware / Kernel / I/O Configuration (STRICT):** Provision the highest vCPU, RAM, and SSD IOPS allowed by the cloud account and ALWAYS apply maximum Linux kernel, memory, I/O, and scheduler tunings (`vm.dirty_ratio=40`, `vm.dirty_background_ratio=10`, `vm.swappiness=10`, `vm.vfs_cache_pressure=50`, `2048 KB` block read-ahead, `performance` CPU governor, `-10` nice priority on `siso`/`ninja`/`soong_build`, `50G+` compressed `ccache`, high-speed SSD `out` bind-mount, and `-j$(nproc --all)`), pulling **100% from `github.com/muhammadammarakhtar/*`**.
+2. **Zero-Wasted-Build Download Protection (NEVER Delete a Completed Build Before Local SHA-256 Verification):**
+   - Always pass a Minute-1 live download + `.NET SHA256` stream-hash self-test on the VM **before** starting compilation.
+   - Download `recovery.img`, `vbmeta.img`, `PixelOS_r5x-17.0-Recovery-Sideload.zip`, and the signed OTA ROM `.zip` via direct `scp.exe` (with `gcloud compute scp` fallback and Wi-Fi reconnect wait), verifying every SHA-256 hash via `.NET SHA256` against `SHA256SUMS.txt`.
+   - If any post-build download ever fails after `BUILD_COMPLETE_MARKER_SUCCESS`, **STOP (`gcloud compute instances stop`) — NEVER DELETE — the VM**, dropping CPU/RAM cost to zero while preserving 100% of the compiled ROM on disk for instant recovery.
+3. **Immediate Cloud Teardown After Local Verification:** As soon as all 4 deliverables pass local SHA-256 verification, immediately delete all GCP VM instances and persistent disks (`0` instances, `0` disks) and unlink GCP billing (`billingEnabled: false`).
 
 ## Phase 5 — User Manual Flash (Default: Dirty Flash / Zero Data Loss), 100% Deep Live Verification & Closed-Loop Error Resolution
 1. **User Manual Flashing Preference (STRICT):**
