@@ -108,14 +108,28 @@ function Download-VerifiedFile($remoteIp, $zone, $remotePath, $localPath, $expec
         }
 
         if (Test-Path $localPath) {
-            Log "[Verify] Computing SHA-256 of $fileName..."
-            $actualHash = (Get-FileHash -Path $localPath -Algorithm SHA256).Hash.ToLower()
-            if ($actualHash -eq $expectedHash.ToLower()) {
+            Log "[Verify] Computing SHA-256 of $fileName via .NET SHA256..."
+            $actualHash = ""
+            try {
+                $shaObj = [System.Security.Cryptography.SHA256]::Create()
+                $fs = [System.IO.File]::OpenRead($localPath)
+                try {
+                    $hashBytes = $shaObj.ComputeHash($fs)
+                    $actualHash = ([BitConverter]::ToString($hashBytes) -replace "-", "").ToLower()
+                } finally {
+                    $fs.Dispose()
+                    $shaObj.Dispose()
+                }
+            } catch {
+                Log "[Verify] Exception hashing ${localPath}: $_"
+            }
+            $expClean = if ($expectedSha) { ([string]$expectedSha).Trim().ToLower() } else { "" }
+            if ($actualHash -and $expClean -and ($actualHash -eq $expClean)) {
                 Log "[Verify] 100% SHA-256 MATCH: $fileName = $actualHash"
                 Remove-Item -Force "$localPath.prev_bak" -ErrorAction SilentlyContinue
                 return $true
             } else {
-                Log "[Verify] Hash mismatch for ${fileName}: expected $expectedSha, got $actualHash"
+                Log "[Verify] Hash mismatch for ${fileName}: expected '$expClean', got '$actualHash'"
             }
         }
         Start-Sleep -Seconds 10
@@ -148,9 +162,6 @@ for ($i = 0; $i -lt 24; $i++) {
 
 $pubKey = (Get-Content $pubKeyFile -Raw).Trim()
 $candidates = @(
-    @($MachineType, "us-central1-a"),
-    @($MachineType, "us-east1-b"),
-    @($MachineType, "us-east4-a"),
     @($FallbackMachineType, "us-central1-a"),
     @($FallbackMachineType, "us-central1-b"),
     @($FallbackMachineType, "us-east1-b")
@@ -158,7 +169,16 @@ $candidates = @(
 $activeZone = ""
 $ip = ""
 
+# Reuse existing RUNNING pixelos17-monster in us-central1-a if already provisioned
+$existingIp = (& $gcloud compute instances describe pixelos17-monster --zone=us-central1-a --project=$proj --format="get(networkInterfaces[0].accessConfigs[0].natIP)" 2>$null)
+if ($LASTEXITCODE -eq 0 -and $existingIp -and $existingIp.Trim() -match "^\d+\.\d+\.\d+\.\d+$") {
+    $activeZone = "us-central1-a"
+    $ip = $existingIp.Trim()
+    Log "Reusing already-provisioned RUNNING pixelos17-monster in us-central1-a ($ip)!"
+}
+
 foreach ($cand in $candidates) {
+    if ($ip) { break }
     $mt = $cand[0]
     $z = $cand[1]
     $bootType = if ($mt -like "c3*" -or $mt -like "c4*") { "hyperdisk-balanced" } else { "pd-ssd" }
@@ -209,9 +229,11 @@ if (-not $sshReady) {
 
 # Minute-1 End-to-End Download + SHA-256 Self-Test BEFORE starting the multi-hour compile!
 Log "[Self-Test] Verifying end-to-end scp.exe + SHA-256 download pipeline before starting build..."
-$selfTestSha = (& ssh.exe -n @sshOpts "ammar_gcp_pixelos@$ip" "head -c 1048576 /dev/urandom > ~/dl_selftest.bin && sha256sum ~/dl_selftest.bin | awk '{print `$1}'").Trim()
+$rawShaLine = ((& ssh.exe -n @sshOpts "ammar_gcp_pixelos@$ip" "head -c 1048576 /dev/urandom > ~/dl_selftest.bin && sha256sum ~/dl_selftest.bin") -join " ").Trim()
+$selfTestSha = ($rawShaLine -split "\s+")[0].Trim()
+Log "[Self-Test] Remote SHA-256 = $selfTestSha"
 $selfTestLocal = "$destDir\dl_selftest.bin"
-if (-not (Download-VerifiedFile $ip $activeZone "~/dl_selftest.bin" $selfTestLocal $selfTestSha 1.0)) {
+if (-not $selfTestSha -or -not (Download-VerifiedFile $ip $activeZone "~/dl_selftest.bin" $selfTestLocal $selfTestSha 1.0)) {
     Log "[FATAL] Minute-1 download self-test failed! Aborting before wasting build time."
     Safe-Teardown $activeZone
     exit 1
