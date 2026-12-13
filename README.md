@@ -15,8 +15,8 @@ Every future **Monthly Security Patch (ASB)**, **Major Android OS / QPR Upgrade*
    - Test candidate runtime fixes live on the connected Realme 5s (`serial: 180fe330`) via ADB first whenever runtime-testable, then commit (LF line endings) and push **every** upstream sync, new forked dependency, and fix permanently to `https://github.com/muhammadammarakhtar/*` **before** launching any ROM/kernel compilation.
 4. **Stage 4 — Clean Cloud Build From GitHub, SHA-256 Download & Zero-Leak Cloud Teardown:**
    - Launch `05_gcp_autonomous_master_build.sh` pulling strictly from `github.com/muhammadammarakhtar/*` and signing with private RSA `release-keys` (`muhammadammarakhtar/r5x-private-signing-keys`), verify all SHA-256 checksums against `SHA256SUMS.txt`, immediately delete all GCP VMs and disks (`0` remaining), and unlink GCP billing (`billingEnabled: false`).
-5. **Stage 5 — ADB Sideload Flash, 100% Deep Live Audit & Closed-Loop Bugfix Cycle:**
-   - Flash updated Recovery + ROM via ADB sideload and audit 100% of subsystems and bugfixes live via ADB (`0` crashes, `0` SELinux denials). If any error is encountered or reported later, fix & test live via ADB → save permanently to `github.com/muhammadammarakhtar/*` → rebuild → tear down cloud → flash & re-verify live.
+5. **Stage 5 — User Manual Flash (Default: Dirty Flash Keeping 100% Data), 100% Deep Live Audit & Closed-Loop Bugfix Cycle:**
+   - Inform the user upon verified download & cloud teardown so the user can **manually flash** the ROM. **Default pathway is always Dirty Flash (`UPGRADE_KEEP_DATA_PIXELOS17.bat`, signed with private `release-keys`) so zero user data is ever lost**; Clean Flash (`FLASH_FIXED_PIXELOS17.bat`) is used only when strictly required. Then audit 100% of subsystems and bugfixes live via ADB (`0` crashes, `0` SELinux denials, unrooted). If any error is encountered or reported later, fix & test live via ADB → save permanently to `github.com/muhammadammarakhtar/*` → rebuild → tear down cloud → user manual flash & re-verify live.
 
 ---
 

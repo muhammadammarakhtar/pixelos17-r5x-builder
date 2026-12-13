@@ -19,6 +19,12 @@ sudo loginctl enable-linger "$(whoami)" 2>/dev/null || true
 sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 echo "kernel.apparmor_restrict_unprivileged_userns=0" | sudo tee /etc/sysctl.d/99-aosp-nsjail.conf >/dev/null
 
+# Tune Linux VM memory writeback, VFS cache pressure & CPU governor for maximum multi-core Siso/Clang throughput
+sudo sysctl -w vm.dirty_ratio=40 vm.dirty_background_ratio=10 vm.swappiness=10 vm.vfs_cache_pressure=50 >/dev/null 2>&1 || true
+for gov in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
+  [ -f "$gov" ] && echo performance | sudo tee "$gov" >/dev/null 2>&1 || true
+done
+
 # Background INR Credit Safety Watchdog (checks every 60 seconds)
 watchdog_loop() {
   while true; do
