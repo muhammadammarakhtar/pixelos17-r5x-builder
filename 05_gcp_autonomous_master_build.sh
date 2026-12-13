@@ -142,6 +142,19 @@ if grep -q 'SYSCALL_DEFINE2(clone3' kernel/realme/r5x/kernel/fork.c && ! grep -q
 fi
 echo "[KERNEL GATE PASSED] CONFIG_CRYPTO_SHA1=y present and no broken partial clone3() backport."
 
+# Hard Fingerprint Persistence Gate (verifies both QSEE TrustZone do_enumerate NOP @ 0x01ad94 and AIDL sync/cache fix)
+FP_SVC_BIN="vendor/realme/r5x/proprietary/vendor/bin/hw/vendor.oppo.hardware.biometrics.fingerprint@2.1-service"
+FP_INSN_HEX=$(od -An -tx4 -j 109972 -N 4 "${FP_SVC_BIN}" | tr -d ' \n')
+if [ "${FP_INSN_HEX}" != "d503201f" ]; then
+  echo "FATAL FINGERPRINT GATE: ${FP_SVC_BIN} @ 0x01ad94 is 0x${FP_INSN_HEX} (expected 0xd503201f NOP for TrustZone boot do_enumerate)!"
+  exit 1
+fi
+if ! grep -q 'mSyncedTemplates' device/realme/r5x/aidl/fingerprint/OppoDevice.cpp || ! grep -q 'r5x_fids' device/realme/r5x/aidl/fingerprint/OppoDevice.h; then
+  echo "FATAL FINGERPRINT GATE: OppoDevice TrustZone sync barrier / r5x_fids persistence missing!"
+  exit 1
+fi
+echo "[FINGERPRINT GATE PASSED] Vendor FPC service @ 0x01ad94 == 0xd503201f (TrustZone do_enumerate enabled) and AIDL sync/cache verified."
+
 KEYS_DIR="vendor/lineage-priv/keys"
 if [ ! -f "${KEYS_DIR}/releasekey.pk8" ] && [ -f "$HOME/private_signing_keys_DO_NOT_SHARE.tar.gz" ]; then
   echo "Restoring existing private RSA signing keys from $HOME/private_signing_keys_DO_NOT_SHARE.tar.gz..."
