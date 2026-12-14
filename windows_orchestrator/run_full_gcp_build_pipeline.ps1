@@ -169,11 +169,67 @@ for ($i = 0; $i -lt 24; $i++) {
 }
 
 $pubKey = (Get-Content $pubKeyFile -Raw).Trim()
-$candidates = @(
-    @($FallbackMachineType, "us-central1-a"),
-    @($FallbackMachineType, "us-central1-b"),
-    @($FallbackMachineType, "us-east1-b")
-)
+
+# Dynamically query live granted CPUS_ALL_REGIONS and regional CPU/SSD quotas to auto-provision the fastest possible VM!
+$globalCpus = 12
+try {
+    $pQuotas = (& $gcloud compute project-info describe --project=$proj --format="json(quotas)" 2>$null | ConvertFrom-Json).quotas
+    $gMatch = $pQuotas | Where-Object { $_.metric -eq "CPUS_ALL_REGIONS" } | Select-Object -First 1
+    if ($gMatch -and [int]$gMatch.limit -gt 0) { $globalCpus = [int]$gMatch.limit }
+} catch {}
+
+$regCpus = 32; $n2Cpus = 32; $c2dCpus = 32; $n2dCpus = 8; $ssdGb = 250
+try {
+    $rQuotas = (& $gcloud compute regions describe us-central1 --project=$proj --format="json(quotas)" 2>$null | ConvertFrom-Json).quotas
+    foreach ($rq in $rQuotas) {
+        if ($rq.metric -eq "CPUS") { $regCpus = [int]$rq.limit }
+        if ($rq.metric -eq "N2_CPUS") { $n2Cpus = [int]$rq.limit }
+        if ($rq.metric -eq "C2D_CPUS") { $c2dCpus = [int]$rq.limit }
+        if ($rq.metric -eq "N2D_CPUS") { $n2dCpus = [int]$rq.limit }
+        if ($rq.metric -eq "SSD_TOTAL_GB") { $ssdGb = [int]$rq.limit }
+    }
+} catch {}
+
+$maxAllowed = [math]::Min($globalCpus, $regCpus)
+$bootSsdSize = [math]::Min(250, [math]::Max(100, $ssdGb))
+Log "[Auto-Scale] Detected Live Quotas: CPUS_ALL_REGIONS=$globalCpus, Regional_CPUS=$regCpus, C2D=$c2dCpus, N2=$n2Cpus, N2D=$n2dCpus, SSD_TOTAL_GB=$ssdGb, LOCAL_NVME_SSD=UNLIMITED"
+
+$autoMachineList = @()
+if ($maxAllowed -ge 64) {
+    if ($n2dCpus -ge 64) { $autoMachineList += "n2d-highmem-64" }
+    if ($n2Cpus -ge 64)  { $autoMachineList += "n2-highmem-64" }
+}
+if ($maxAllowed -ge 56 -and $c2dCpus -ge 56) {
+    $autoMachineList += "c2d-highmem-56"
+}
+if ($maxAllowed -ge 32) {
+    if ($c2dCpus -ge 32) { $autoMachineList += "c2d-highmem-32" }
+    if ($n2dCpus -ge 32) { $autoMachineList += "n2d-highmem-32" }
+    if ($n2Cpus -ge 32)  { $autoMachineList += "n2-highmem-32" }
+}
+if ($maxAllowed -ge 16) {
+    if ($c2dCpus -ge 16) { $autoMachineList += "c2d-highmem-16" }
+    if ($n2Cpus -ge 16)  { $autoMachineList += "n2-highmem-16" }
+}
+$bestCustomN2Vcpu = [math]::Min($maxAllowed, $n2Cpus)
+if ($bestCustomN2Vcpu % 2 -ne 0) { $bestCustomN2Vcpu-- }
+if ($bestCustomN2Vcpu -ge 12) {
+    $ramMb = [math]::Min($bestCustomN2Vcpu * 8192, 262144)
+    $autoMachineList += "n2-custom-${bestCustomN2Vcpu}-${ramMb}"
+}
+$autoMachineList += $FallbackMachineType
+$autoMachineList = $autoMachineList | Select-Object -Unique
+
+$candidates = @()
+foreach ($amt in $autoMachineList) {
+    $candidates += , @($amt, "us-central1-a", $true)
+    $candidates += , @($amt, "us-central1-c", $true)
+    $candidates += , @($amt, "us-central1-b", $true)
+}
+foreach ($amt in $autoMachineList) {
+    $candidates += , @($amt, "us-central1-a", $false)
+}
+
 $activeZone = ""
 $ip = ""
 
@@ -189,19 +245,37 @@ foreach ($cand in $candidates) {
     if ($ip) { break }
     $mt = $cand[0]
     $z = $cand[1]
+    $useNvme = $cand[2]
     $bootType = if ($mt -like "c3*" -or $mt -like "c4*") { "hyperdisk-balanced" } else { "pd-ssd" }
-    $srcType = if ($mt -like "c3*" -or $mt -like "c4*") { "hyperdisk-balanced" } else { "pd-standard" }
-    Log "Provisioning pixelos17-monster ($mt, boot=250GB $bootType, src=1000GB $srcType) in $z..."
-    $createOut = & $gcloud compute instances create pixelos17-monster `
-        --project=$proj `
-        --zone=$z `
-        --machine-type=$mt `
-        --image-family=ubuntu-2404-lts-amd64 `
-        --image-project=ubuntu-os-cloud `
-        --boot-disk-size=250GB `
-        --boot-disk-type=$bootType `
-        --create-disk="name=pixelos17-srcdisk,size=1000GB,type=$srcType,device-name=srcdisk,auto-delete=yes" `
-        --metadata="ssh-keys=ammar_gcp_pixelos:$pubKey" 2>&1
+    if ($useNvme) {
+        Log "Provisioning pixelos17-monster ($mt, boot=${bootSsdSize}GB $bootType + 4x375GB=1500GB NVMe RAID-0 Local SSD) in $z..."
+        $createOut = & $gcloud compute instances create pixelos17-monster `
+            --project=$proj `
+            --zone=$z `
+            --machine-type=$mt `
+            --image-family=ubuntu-2404-lts-amd64 `
+            --image-project=ubuntu-os-cloud `
+            --boot-disk-size="${bootSsdSize}GB" `
+            --boot-disk-type=$bootType `
+            --local-ssd=interface=NVME `
+            --local-ssd=interface=NVME `
+            --local-ssd=interface=NVME `
+            --local-ssd=interface=NVME `
+            --metadata="ssh-keys=ammar_gcp_pixelos:$pubKey" 2>&1
+    } else {
+        $srcType = if ($mt -like "c3*" -or $mt -like "c4*") { "hyperdisk-balanced" } else { "pd-standard" }
+        Log "Provisioning pixelos17-monster ($mt, boot=${bootSsdSize}GB $bootType, src=1000GB $srcType) in $z..."
+        $createOut = & $gcloud compute instances create pixelos17-monster `
+            --project=$proj `
+            --zone=$z `
+            --machine-type=$mt `
+            --image-family=ubuntu-2404-lts-amd64 `
+            --image-project=ubuntu-os-cloud `
+            --boot-disk-size="${bootSsdSize}GB" `
+            --boot-disk-type=$bootType `
+            --create-disk="name=pixelos17-srcdisk,size=1000GB,type=$srcType,device-name=srcdisk,auto-delete=yes" `
+            --metadata="ssh-keys=ammar_gcp_pixelos:$pubKey" 2>&1
+    }
     $createOut | ForEach-Object { Log "  $_" }
     if ($LASTEXITCODE -eq 0) {
         $activeZone = $z
@@ -209,7 +283,7 @@ foreach ($cand in $candidates) {
         Log "Provisioned $mt in $z ($ip)!"
         break
     }
-    Log "Candidate $mt in $z unavailable, trying next..."
+    Log "Candidate $mt (NVMe=$useNvme) in $z unavailable, trying next..."
 }
 
 if (-not $ip) {
@@ -251,12 +325,16 @@ Remove-Item -Force $selfTestLocal -ErrorAction SilentlyContinue
 Log "[Self-Test PASSED] End-to-end download + SHA-256 verification confirmed 100% working!"
 
 Log "Uploading private RSA release-keys, build script & 1s live telemetry dashboard..."
+$guardSh = "C:\Users\MUHAMMAD_AMMAR\.gemini\antigravity\scratch\pixelos17-r5x-builder\auto_poweroff_if_pc_offline.sh"
 & scp.exe @sshOpts $signingTar "ammar_gcp_pixelos@${ip}:~/private_signing_keys_DO_NOT_SHARE.tar.gz"
 & scp.exe @sshOpts $buildSh "ammar_gcp_pixelos@${ip}:~/05_gcp_autonomous_master_build.sh"
+if (Test-Path $guardSh) {
+    & scp.exe @sshOpts $guardSh "ammar_gcp_pixelos@${ip}:~/auto_poweroff_if_pc_offline.sh"
+}
 if (Test-Path $dashSh) {
     & scp.exe @sshOpts $dashSh "ammar_gcp_pixelos@${ip}:~/live_dash.sh"
 }
-& ssh.exe -n @sshOpts "ammar_gcp_pixelos@$ip" "sed -i 's/\r$//' ~/05_gcp_autonomous_master_build.sh ~/live_dash.sh 2>/dev/null || true; chmod +x ~/05_gcp_autonomous_master_build.sh ~/live_dash.sh 2>/dev/null || true; tmux new-session -d -s pos17 'bash ~/05_gcp_autonomous_master_build.sh'; if [ -f ~/live_dash.sh ]; then tmux split-window -t pos17 -v -l 5 'bash ~/live_dash.sh'; tmux select-pane -t pos17.0; fi; for d in /sys/block/sd*/queue/read_ahead_kb /sys/block/nvme*/queue/read_ahead_kb; do [ -f `"`$d`" ] && echo 2048 | sudo tee `"`$d`" >/dev/null; done"
+& ssh.exe -n @sshOpts "ammar_gcp_pixelos@$ip" "sed -i 's/\r$//' ~/05_gcp_autonomous_master_build.sh ~/live_dash.sh ~/auto_poweroff_if_pc_offline.sh 2>/dev/null || true; chmod +x ~/05_gcp_autonomous_master_build.sh ~/live_dash.sh ~/auto_poweroff_if_pc_offline.sh 2>/dev/null || true; if [ -f ~/auto_poweroff_if_pc_offline.sh ]; then nohup ~/auto_poweroff_if_pc_offline.sh </dev/null >/dev/null 2>&1 & fi; tmux new-session -d -s pos17 'bash ~/05_gcp_autonomous_master_build.sh'; if [ -f ~/live_dash.sh ]; then tmux split-window -t pos17 -v -l 5 'bash ~/live_dash.sh'; tmux select-pane -t pos17.0; fi; for d in /sys/block/sd*/queue/read_ahead_kb /sys/block/nvme*/queue/read_ahead_kb; do [ -f `"`$d`" ] && echo 2048 | sudo tee `"`$d`" >/dev/null; done"
 
 Set-Content -Path $ipFile -Value $ip -NoNewline -Encoding Ascii
 Log "Build tmux session 'pos17' LIVE on $ip! Monitoring until BUILD_COMPLETE_MARKER_SUCCESS..."
@@ -283,9 +361,9 @@ while ($true) {
         $sshFailCount++
         Log "[Monitor] Transient SSH check failure #$sshFailCount (PC online)"
         if ($sshFailCount -ge 20) {
-            Log "[FATAL] SSH failed 20 consecutive times while PC online! Tearing down safely..."
-            Set-Content -Path $finFlag -Value "FAILED" -Encoding Ascii
-            Safe-Teardown $activeZone
+            Log "[FATAL] SSH failed 20 consecutive times while PC online! Stopping VM (preserving build on disk)..."
+            Set-Content -Path $finFlag -Value "STOPPED_PRESERVED_SSH_LOSS" -Encoding Ascii
+            Stop-PreserveFinishedBuild $activeZone
             exit 2
         }
         Start-Sleep -Seconds 30
@@ -298,10 +376,10 @@ while ($true) {
         break
     }
     if ($joined -match "STATE:FAILED") {
-        Log "[FATAL] Build session exited without BUILD_COMPLETE_MARKER_SUCCESS! Last log lines:"
+        Log "[FATAL] Build session exited without BUILD_COMPLETE_MARKER_SUCCESS! Stopping VM (preserving compiled targets on disk)..."
         $statusOut | ForEach-Object { Log "  $_" }
-        Set-Content -Path $finFlag -Value "FAILED" -Encoding Ascii
-        Safe-Teardown $activeZone
+        Set-Content -Path $finFlag -Value "STOPPED_PRESERVED_BUILD_ERROR" -Encoding Ascii
+        Stop-PreserveFinishedBuild $activeZone
         exit 3
     }
     $progressLine = ($statusOut | Where-Object { $_ -notmatch "^STATE:" } | Select-Object -First 2) -join " | "
@@ -311,7 +389,7 @@ while ($true) {
 
 Set-Content -Path $finFlag -Value "COMPLETE" -Encoding Ascii
 Wait-For-LocalInternet
-$prodOut = "/mnt/srcdisk/pixelos17/out/target/product/r5x"
+$prodOut = "/ssd_out/target/product/r5x"
 $finalWatchdog = (& ssh.exe -n @sshOpts "ammar_gcp_pixelos@$ip" "cat ~/credit_watchdog.status 2>/dev/null") -join " "
 Log "[Download] Final Credit Watchdog: $finalWatchdog"
 

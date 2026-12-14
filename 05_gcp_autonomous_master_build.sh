@@ -48,14 +48,38 @@ trap 'kill ${WATCHDOG_PID} 2>/dev/null || true' EXIT
 exec > >(tee -a "${LOG_FILE}") 2>&1
 
 echo "=============================================================================="
-echo "[STAGE 0/6] Mounting Disks & Bind-Mounting High-Speed SSD onto pixelos17/out"
+echo "[STAGE 0/6] Mounting Ultra-Fast NVMe RAID-0 / SSD Disks for Maximum I/O"
 echo "=============================================================================="
+NVME_DEVS=$(ls /dev/disk/by-id/google-local-nvme-ssd-* 2>/dev/null | sort || true)
+NVME_COUNT=$(echo "${NVME_DEVS}" | sed '/^$/d' | wc -l)
 SRC_DEV="/dev/disk/by-id/google-srcdisk"
-if [ -b "${SRC_DEV}" ]; then
+sudo mkdir -p /ssd_out /mnt/srcdisk
+sudo chown -R "$(id -u):$(id -g)" /ssd_out
+
+if [ "${NVME_COUNT}" -ge 2 ]; then
+  echo "[NVMe Turbo] Detected ${NVME_COUNT} x 375GB Local NVMe Scratch SSDs! Striping RAID-0 (/dev/md0)..."
+  if ! command -v mdadm >/dev/null 2>&1; then
+    sudo apt-get update -qq && sudo apt-get install -y -qq mdadm
+  fi
+  if [ ! -b /dev/md0 ]; then
+    # shellcheck disable=SC2086
+    sudo mdadm --create /dev/md0 --level=0 --raid-devices="${NVME_COUNT}" --force ${NVME_DEVS}
+  fi
+  if ! sudo blkid /dev/md0 >/dev/null 2>&1; then
+    sudo mkfs.ext4 -F -m 0 -E lazy_itable_init=0,lazy_journal_init=0 /dev/md0
+  fi
+  if ! mountpoint -q /mnt/srcdisk; then
+    sudo mount -o discard,noatime,nodiratime /dev/md0 /mnt/srcdisk
+  fi
+  sudo chown -R "$(id -u):$(id -g)" /mnt/srcdisk
+  WORK_DIR="/mnt/srcdisk/pixelos17"
+  export TMPDIR="/mnt/srcdisk/tmp"
+  export CCACHE_DIR="/mnt/srcdisk/ccache"
+  USING_NVME_RAID=1
+elif [ -b "${SRC_DEV}" ]; then
   if ! sudo blkid "${SRC_DEV}" >/dev/null 2>&1; then
     sudo mkfs.ext4 -F -m 0 "${SRC_DEV}"
   fi
-  sudo mkdir -p /mnt/srcdisk
   if ! mountpoint -q /mnt/srcdisk; then
     sudo mount -o discard,noatime,nodiratime "${SRC_DEV}" /mnt/srcdisk
   fi
@@ -63,20 +87,23 @@ if [ -b "${SRC_DEV}" ]; then
   WORK_DIR="/mnt/srcdisk/pixelos17"
   export TMPDIR="/mnt/srcdisk/tmp"
   export CCACHE_DIR="/mnt/srcdisk/ccache"
+  USING_NVME_RAID=0
 else
   WORK_DIR="$HOME/pixelos17"
   export TMPDIR="$HOME/tmp"
   export CCACHE_DIR="$HOME/ccache"
+  USING_NVME_RAID=0
 fi
 
 mkdir -p "${WORK_DIR}/out" "${TMPDIR}" "${CCACHE_DIR}"
-if [ -b "${SRC_DEV}" ]; then
-  sudo mkdir -p /ssd_out
-  sudo chown -R "$(id -u):$(id -g)" /ssd_out
+if [ "${USING_NVME_RAID}" -eq 0 ] && [ -b "${SRC_DEV}" ]; then
   if ! mountpoint -q "${WORK_DIR}/out"; then
     sudo mount --bind /ssd_out "${WORK_DIR}/out"
   fi
 fi
+for d in /sys/block/sd*/queue/read_ahead_kb /sys/block/nvme*/queue/read_ahead_kb /sys/block/md*/queue/read_ahead_kb; do
+  [ -f "$d" ] && echo 2048 | sudo tee "$d" >/dev/null 2>&1 || true
+done
 unset OUT_DIR
 
 echo "=============================================================================="
@@ -256,6 +283,12 @@ rm -rf "${STAGE_REC}" "${TMPDIR}/unsigned_recovery.zip"
 
 cd "${PRODUCT_OUT}"
 sha256sum recovery.img vbmeta.img "$(basename "${REC_SIDELOAD_ZIP}")" "$(basename "${ROM_ZIP}")" > SHA256SUMS.txt
+# Persist final signed deliverables onto persistent pd-ssd (/ssd_out/target/product/r5x) so they survive VM STOP even when building on ephemeral NVMe RAID-0!
+if [ "${USING_NVME_RAID:-0}" -eq 1 ]; then
+  mkdir -p /ssd_out/target/product/r5x
+  cp -f "${PRODUCT_OUT}/recovery.img" "${PRODUCT_OUT}/vbmeta.img" "${REC_SIDELOAD_ZIP}" "${ROM_ZIP}" "${PRODUCT_OUT}/SHA256SUMS.txt" /ssd_out/target/product/r5x/
+  sync
+fi
 ls -lh "${PRODUCT_OUT}/recovery.img" "${PRODUCT_OUT}/vbmeta.img" "${REC_SIDELOAD_ZIP}" "${ROM_ZIP}"
 cat "${PRODUCT_OUT}/SHA256SUMS.txt"
 echo "BUILD_COMPLETE_MARKER_SUCCESS"
