@@ -1,29 +1,20 @@
-# Quota & Engineering Checkpoint — Dec 2026 ASB + Google Play System Update Build Active (2026-12-14)
+# Quota & Engineering Checkpoint — 100% Build, SHA-256 Download & Cloud Teardown COMPLETE (2026-12-14)
 
-- **Active Quota Monitor (`scratch/check_quota.ps1` via `agy.exe usage --json`):**
-  - Gemini Weekly: `43.08%` remaining (stop threshold `<= 3%`)
-  - Gemini 5-Hour: `72.68%` remaining (stop threshold `<= 2%`)
-- **Single Permanent Vision Enforced Forever (`GEMINI.md` + `AGENTS.md` + Hard Build Gates):**
-  - Latest Major Android OS (`Android 17` / `seventeen` / `CP2A`),
-  - Latest Monthly Security Patch (`2026-12-01`),
-  - Latest Google Play System Update (Mainline APEX modules `apex36` / `Media` / `CrashRecovery` / `CellBroadcastService` / `system/apex`), Google Play Store, Google Play Services, and full Google Pixel Flagship Suite (`PixelOS-AOSP/proprietary_vendor_pixel_gms-17`),
-  - Upstream PixelOS-AOSP synced first + upstream Realme `r5x` synced second into `github.com/muhammadammarakhtar/*` BEFORE every build,
-  - Default user flash pathway: **Manual Dirty Flash / In-Place Signed OTA** (`C:\r5x_pixelos17\UPGRADE_KEEP_DATA_PIXELOS17.bat`, keeping 100% of user data), followed by **Automatic 100% Post-Reboot Every-Component ADB Audit** on Realme 5s (`180fe330`).
-- **All 8 GitHub Repositories Permanently Updated (`github.com/muhammadammarakhtar/*`):**
-  1. `muhammadammarakhtar/android_manifest` (`seventeen`) -> `e9856757d2d1` (Dec 2026 ASB + Mainline Google Play System Update + `vendor/pixel/gms`)
-  2. `muhammadammarakhtar/local_manifest` (`pixelos-17`) -> `23556007e8a4`
-  3. `muhammadammarakhtar/android_vendor_lineage` (`seventeen`) -> `7f2af97c87fe` (`RELEASE_PLATFORM_SECURITY_PATCH = "2026-12-01"`, Pixel recents window blur, `cp2a` `zygote_next` & PCC `UID 30119` stability fixes)
-  4. `muhammadammarakhtar/android_device_realme_r5x` (`pixelos-17`) -> `b0c1b6936889` (`mSyncCv` 200ms TrustZone barrier + `r5x_fids` persistent cache + `rem=9999` drop + `1001/1002 -> INSUFFICIENT` + `createSession()` safe close + idempotent `Session::close()`)
-  5. `muhammadammarakhtar/vendor_realme_r5x` (`android-17`) -> `49a8d5de4982` (`0x01ad94 -> 0xd503201f` `NOP` TrustZone boot `do_enumerate` fix)
-  6. `muhammadammarakhtar/kernel_realme_sm6125` (`android-17`) -> `204bb51dd76f` (`CONFIG_CRYPTO_SHA1=y`, Linux `4.14.357-openela`)
-  7. `muhammadammarakhtar/pixelos17-r5x-builder` (`main`) -> synced with `05_gcp_autonomous_master_build.sh`, `05_gcp_incremental_dec2026_upgrade.sh`, `attach_dec2026_monitor.ps1`, and all 4 Hard Parity/Boot/Fingerprint Gates + `Stop-PreserveFinishedBuild` protection
-  8. `muhammadammarakhtar/r5x-private-signing-keys` (`main`, private) -> `0b0301e169ac`
-- **Active Cloud Build State:**
-  - VM `pixelos17-monster` (`35.254.67.217`, `us-central1-a`, `n2-custom-12-98304`, `/ssd_out` SSD + max kernel/I/O tuning) passed `[GATE 1]` (`2026-12-01`), `[GATE 2]` (Pixel GMS-17 + Dec 2026 Mainline), `[GATE 3]` (Kernel), `[GATE 4]` (TrustZone + AIDL Fingerprint) and is actively compiling Stage 3/4 (`~137,750` incremental actions, reusing `~95,000+` cached targets).
-  - Live CMD viewer: `C:\r5x_pixelos17\WATCH_LIVE_BUILD_PROGRESS.bat`
-  - Autonomous monitor/downloader/teardown watcher: `scratch\attach_dec2026_monitor.ps1`
-- **Remaining Roadmap:**
-  1. Finish compilation -> `.NET SHA256`-verified download of all 4 deliverables to `C:\r5x_pixelos17\` -> delete VM + disks (`0` remaining) -> unlink GCP billing (`billingEnabled: false`).
-  2. Notify user for **Manual Dirty Flash** via `C:\r5x_pixelos17\UPGRADE_KEEP_DATA_PIXELOS17.bat`.
-  3. Run **Automatic 100% Post-Reboot Every-Component ADB Audit** on `180fe330` (`2026-12-01` patch, Google Play System Update / Play Store / Play Services, TrustZone fingerprint reboot persistence, all 20/20 subsystems, `adb unroot`).
-  4. Only after user manually confirms the fingerprint reboot bug is 100% eradicated: provide complete step-by-step GCP high-power VM quota upgrade guide (`32-64+ vCPU`, `128-256 GiB RAM`, high-IOPS SSD).
+- **Cloud & Billing Status (`0` Active Cloud Cost):**
+  - GCP VM `pixelos17-monster` & all disks: **DELETED (`0` remaining)**
+  - GCP Billing (`project-4eb0cf4b-67ee-40cb-b5f`): **UNLINKED (`billingEnabled: false`)**
+- **Verified Local Deliverables in `C:\r5x_pixelos17\` (100% `.NET SHA256` Match):**
+  - `recovery.img` (`67,108,864` bytes) -> `8a29a1ab1a6882b964eb74949120b5633c3a23e84ad51f8f758355f563dd9791`
+  - `vbmeta.img` (`65,536` bytes) -> `4b568801543d448fb2b142402e105b7dd74f6d2710bc68d48d14c11a72177bbf`
+  - `PixelOS_r5x-17.0-Recovery-Sideload.zip` (`67,178,357` bytes, signed with private RSA-2048 `release-keys`) -> `0d20b74729fa087000bdc26ddffb63c1af4b00643fd499b93b16f10d7adf5714`
+  - `PixelOS_r5x-17.0-20261214-0231.zip` (`2,629,495,937` bytes, signed with private RSA-2048 `release-keys`) -> `469422cd056221895b79f218d337d39091bf54626beb493436017396e6ede5a4`
+- **Verified Inside Built ROM Images Before Teardown:**
+  - `ro.build.version.security_patch=2026-12-01`
+  - `ro.build.tags=release-keys`
+  - Latest Pixel GMS-17 (`Phonesky` Play Store, `PrebuiltGmsCore` Play Services, Pixel Flagship Suite) + Dec 2026 Mainline `apex36` Google Play System Update modules
+  - `/vendor/bin/hw/vendor.oppo.hardware.biometrics.fingerprint@2.1-service` @ `0x01ad94` == `0xd503201f` (`NOP`)
+  - `/vendor/bin/hw/android.hardware.biometrics.fingerprint-service.r5x` with `mSyncCv` 200ms TrustZone barrier + `r5x_fids` persistent cache + `rem=9999` / `1001,1002` / `createSession()` fixes
+- **Next Steps:**
+  1. User manually dirty-flashes updated recovery + ROM keeping 100% of apps & data via `C:\r5x_pixelos17\UPGRADE_KEEP_DATA_PIXELOS17.bat` (and enables Rooted debugging for core audit).
+  2. Automatic 100% Every-Component Post-Reboot Core Audit on Realme 5s (`180fe330`), ending with `adb unroot` & Rooted debugging OFF.
+  3. After user manually confirms fingerprint reboot persistence is 100% eradicated: thorough GCP high-power VM quota upgrade guide (`32-64+ vCPU`, `128-256 GiB RAM`, high-IOPS SSD).
