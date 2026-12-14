@@ -192,7 +192,7 @@ while ($true) {
 
 Set-Content -Path $finFlag -Value "COMPLETE" -Encoding Ascii
 Wait-For-LocalInternet
-$prodOut = "/mnt/srcdisk/pixelos17/out/target/product/r5x"
+$prodOut = "/ssd_out/target/product/r5x"
 $finalWatchdog = (& ssh.exe -n @sshOpts "ammar_gcp_pixelos@$ip" "cat ~/credit_watchdog.status 2>/dev/null") -join " "
 Log "[Download] Final Credit Watchdog: $finalWatchdog"
 
