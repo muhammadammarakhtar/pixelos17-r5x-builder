@@ -137,6 +137,15 @@ echo "[STAGE 4/6] Checking Security Patch, Kernel Bootability Gate & Signing Key
 echo "=============================================================================="
 cat vendor/lineage/release/flag_values/cp2a/RELEASE_PLATFORM_SECURITY_PATCH.textproto
 
+# Hard Upstream Official PixelOS Security Patch Parity Gate (ensures we NEVER build behind official PixelOS-AOSP)
+LOCAL_ASB=$(grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}' vendor/lineage/release/flag_values/cp2a/RELEASE_PLATFORM_SECURITY_PATCH.textproto | head -n 1)
+UPSTREAM_ASB=$(curl -fsSL https://raw.githubusercontent.com/PixelOS-AOSP/android_vendor_lineage/seventeen/release/flag_values/cp2a/RELEASE_PLATFORM_SECURITY_PATCH.textproto 2>/dev/null | grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}' | head -n 1 || true)
+if [ -n "${UPSTREAM_ASB}" ] && [[ "${LOCAL_ASB}" < "${UPSTREAM_ASB}" ]]; then
+  echo "FATAL SECURITY PATCH PARITY GATE: Local security patch (${LOCAL_ASB}) is older than official PixelOS-AOSP (${UPSTREAM_ASB})! Sync muhammadammarakhtar forks first!"
+  exit 1
+fi
+echo "[SECURITY PATCH PARITY GATE PASSED] Building latest official PixelOS security patch: ${LOCAL_ASB} (upstream: ${UPSTREAM_ASB:-offline})."
+
 # Hard Kernel Bootability Gate (prevents T+12s init/netd/clone3 reboot-to-bootloader forever)
 if ! grep -q '^CONFIG_CRYPTO_SHA1=y' kernel/realme/r5x/arch/arm64/configs/r5x_defconfig; then
   echo "FATAL KERNEL GATE: CONFIG_CRYPTO_SHA1=y is missing from r5x_defconfig (breaks Android netd XFRM / fscrypt boot)!"

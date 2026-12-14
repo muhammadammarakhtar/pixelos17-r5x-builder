@@ -1,11 +1,18 @@
-# Mandatory Engineering & Future Upgrade Rules for PixelOS (`r5x` / Realme 5s `RMX1925`)
+# Mandatory Engineering & Single Permanent Vision for PixelOS (`r5x` / Realme 5s `RMX1925`)
 
-Whenever patching a new **Monthly Android Security Bulletin (ASB)**, performing a **Major OS / QPR Upgrade**, or fixing any bug on **Realme 5s (`RMX1925` / unified codename `r5x`, Qualcomm `SM6125` / `trinket`)**, **ALWAYS** execute this exact chronological pipeline without exception:
+**SINGLE PERMANENT VISION (FROM NOW TILL ETERNITY):**
+Every single build MUST deliver an experience comparable to the **latest flagship Google Pixel of the current time**:
+- **Absolute Latest Major Android OS & QPR Release**
+- **Absolute Latest Monthly Security Patch (`RELEASE_PLATFORM_SECURITY_PATCH`)**
+- **Absolute Latest Google Play System Update (Mainline APEX modules), Google Play Store, Google Play Services, Pixel Launcher, Android System Intelligence, and all Google Pixel flagship features/allies**
+- **100% Synced from BOTH Official `PixelOS-AOSP` / `PixelOS-Devices` AND Official/Upstream Realme `r5x` (`RMX1925`) GitHub** into `github.com/muhammadammarakhtar/*` BEFORE every build, while preserving verified `r5x` stability fixes so the OS runs 100% rock-solid.
 
-## Phase 1 — Extract & Sync Everything From Official PixelOS GitHub First
-1. Inspect `https://github.com/PixelOS-AOSP` and `https://github.com/PixelOS-Devices`:
-   - Fetch the latest branch/tag, `android_manifest` (`default.xml` + `snippets/pixelos.xml`), `android_vendor_lineage` (`RELEASE_PLATFORM_SECURITY_PATCH`, `aconfig` release flag values, build/soong rules), `vendor_custom`, and official PixelOS changelogs.
-   - Review what official PixelOS maintainers changed across officially supported Qualcomm devices (new HAL interfaces, VINTF entries, SEPolicy rules, APEX/system properties, overlay migrations, deprecation removals) so `r5x` receives 100% of official PixelOS features, security patches, and platform fixes.
+Whenever building or updating **Realme 5s (`RMX1925` / unified codename `r5x`, Qualcomm `SM6125` / `trinket`)**, **ALWAYS** execute this exact chronological pipeline without exception:
+
+## Phase 1 — Extract & Sync Everything Latest From Official PixelOS (`PixelOS-AOSP` & `PixelOS-Devices` & Pixel GMS) First
+1. Inspect `https://github.com/PixelOS-AOSP`, `https://github.com/PixelOS-Devices`, and `vendor/pixel/gms` (`PixelOS-AOSP/proprietary_vendor_pixel_gms-*`):
+   - Fetch the absolute latest branch/tag, `android_manifest` (`default.xml` + `snippets/pixelos.xml` + `snippets/lineage.xml`), `android_vendor_lineage` (`RELEASE_PLATFORM_SECURITY_PATCH`, `aconfig` release flag values, build/soong rules), `vendor_custom`, and `proprietary_vendor_pixel_gms` (latest Google Play System Update Mainline APEXes, Google Play Store, Google Play Services, and Pixel flagship apps).
+   - Review what official PixelOS maintainers changed across officially supported Qualcomm devices (new HAL interfaces, VINTF entries, SEPolicy rules, APEX/system properties, overlay migrations, deprecation removals) so `r5x` receives 100% of official PixelOS features, security patches, Google Play System Updates, and platform fixes.
 2. Merge/rebase the upstream `PixelOS-AOSP` updates into `muhammadammarakhtar/android_manifest` and `muhammadammarakhtar/android_vendor_lineage`, preserving required Realme 5s (`r5x` / Linux `4.14`) overrides (`native_app_zygote=DISABLED`, `native_framework_prototype=DISABLED`, PCC `UID 30119` flags `DISABLED`, etc.) unless proven resolved live on hardware.
 
 ## Phase 2 — Audit & Fork All Upstream Realme `r5x` / `RMX1925` Modules & Dependencies
@@ -40,5 +47,5 @@ Whenever patching a new **Monthly Android Security Bulletin (ASB)**, performing 
 1. **User Manual Flashing Preference (STRICT):**
    - Inform the user immediately upon build + SHA-256 download + cloud teardown completion; **the user always manually flashes the ROM** (never auto-flash the ROM without letting the user run the flash manually).
    - **Default Pathway = Dirty Flash (In-Place Signed OTA Upgrade via `UPGRADE_KEEP_DATA_PIXELOS17.bat`):** Always prepare and default to Dirty Flash (signed with the same private RSA-2048 `release-keys`) so the user loses **0% of their apps, files, or settings**. Recommend Clean Flash (`FLASH_FIXED_PIXELOS17.bat`) **only** when strictly required by an incompatible partition/encryption change.
-2. Under **permanent master diagnostic control** over Realme 5s (`180fe330`), once booted (`sys.boot_completed=1`), perform a **100% deep live hardware & software ADB audit** (`logcat -b crash`, `dumpsys dropbox`, `dmesg` SELinux `avc: denied`, WebView/Chrome/Google App, Android System Intelligence, Fingerprint `FPC F_1511` / `Egistec E_520` persistence across reboots, Camera, Audio, Wi-Fi/BT, RIL/IMS, GPS, Sensors, DRM Widevine, HW Codecs, Thermal, Battery/Charging). Final OS state must be unrooted (`adb unroot`, Rooted debugging OFF) with no Play Integrity/attestation spoofing.
+2. **Automatic Part — 100% Every-Component Post-Reboot Audit (Every Single Time):** Under **permanent master diagnostic control** over Realme 5s (`180fe330`), after **every** new build and device reboot (`sys.boot_completed=1`), **automatically check every single component every single time**: OS version, security patch (`ro.build.version.security_patch`), Google Play System Update / Mainline APEXes, Google Play Store & Google Play Services, `logcat -b crash`, `dumpsys dropbox`, `dmesg` SELinux `avc: denied`, WebView/Chrome/Google App, Android System Intelligence, Fingerprint `FPC F_1511` / `Egistec E_520` persistence across reboots, Camera, Audio, Wi-Fi/BT, RIL/IMS, GPS, Sensors, DRM Widevine, HW Codecs, Thermal, and Battery/Charging. Final OS state must be unrooted (`adb unroot`, Rooted debugging OFF) with no Play Integrity/attestation spoofing.
 3. **Closed-Loop Bugfix Rule:** If any build error or runtime bug is encountered—or reported later by the user—immediately diagnose and test the fix live via ADB first (Phase 3.1) → commit & push permanently to `github.com/muhammadammarakhtar/*` (Phase 3.2) → rebuild cleanly from GitHub (Phase 4) → flash & verify 100% live (Phase 5).
