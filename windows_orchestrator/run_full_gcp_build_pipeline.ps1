@@ -220,14 +220,12 @@ if ($bestCustomN2Vcpu -ge 12) {
 $autoMachineList += $FallbackMachineType
 $autoMachineList = $autoMachineList | Select-Object -Unique
 
+# Use persistent disks ONLY (no ephemeral Local SSD) so guest `sudo shutdown -h now` while user's PC is powered off ALWAYS transitions cleanly to TERMINATED (INR 0/hr compute cost) while preserving 100% of build progress!
 $candidates = @()
 foreach ($amt in $autoMachineList) {
-    $candidates += , @($amt, "us-central1-a", $true)
-    $candidates += , @($amt, "us-central1-c", $true)
-    $candidates += , @($amt, "us-central1-b", $true)
-}
-foreach ($amt in $autoMachineList) {
     $candidates += , @($amt, "us-central1-a", $false)
+    $candidates += , @($amt, "us-central1-c", $false)
+    $candidates += , @($amt, "us-central1-b", $false)
 }
 
 $activeZone = ""
@@ -421,7 +419,8 @@ foreach ($line in $sumLines) {
     }
 }
 
-Safe-Teardown $activeZone
+# STRICT USER RULE: Keep 100% of cloud progress saved (STOP VM -> INR 0/hr compute cost; do NOT delete VM/disks yet!) until user successfully flashes via adb sideload!
+Stop-PreserveFinishedBuild $activeZone
 
 $newRom = ($sumLines | ForEach-Object { ($_ -split "\s+", 2)[1].Trim() } | Where-Object { $_ -like "PixelOS_r5x-17.0-*.zip" -and $_ -notlike "*Recovery-Sideload*" } | Select-Object -First 1)
 foreach ($batName in @("FLASH_FIXED_PIXELOS17.bat", "UPGRADE_KEEP_DATA_PIXELOS17.bat")) {

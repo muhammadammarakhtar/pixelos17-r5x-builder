@@ -224,7 +224,8 @@ foreach ($line in $sumLines) {
     }
 }
 
-Safe-Teardown $activeZone
+# STRICT USER RULE: Keep 100% of cloud progress saved (STOP VM -> INR 0/hr compute cost; do NOT delete VM/disks yet!) until user successfully flashes via adb sideload!
+Stop-PreserveFinishedBuild $activeZone
 
 $newRom = ($sumLines | ForEach-Object { ($_ -split "\s+", 2)[1].Trim() } | Where-Object { $_ -like "PixelOS_r5x-17.0-*.zip" -and $_ -notlike "*Recovery-Sideload*" } | Select-Object -First 1)
 foreach ($batName in @("FLASH_FIXED_PIXELOS17.bat", "UPGRADE_KEEP_DATA_PIXELOS17.bat")) {
