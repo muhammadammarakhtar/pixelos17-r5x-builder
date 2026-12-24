@@ -162,6 +162,19 @@ while ($true) {
             continue
         }
         $sshFailCount++
+        if ($sshFailCount -ge 2) {
+            $desc = (& $gcloud compute instances describe pixelos17-monster --zone=$activeZone --project=$proj --format="csv[no-heading](status,networkInterfaces[0].accessConfigs[0].natIP)" 2>$null | Select-Object -First 1)
+            if ($desc) {
+                $dp = $desc.Trim() -split ","
+                if ($dp[0] -eq "RUNNING" -and $dp.Count -gt 1 -and $dp[1].Trim() -match "^\d+\.\d+\.\d+\.\d+$" -and $dp[1].Trim() -ne $ip) {
+                    $ip = $dp[1].Trim()
+                    Set-Content -Path $ipFile -Value $ip -NoNewline -Encoding Ascii
+                    Log "[Monitor] Auto-updated live VM IP to $ip"
+                    $sshFailCount = 0
+                    continue
+                }
+            }
+        }
         Log "[Monitor] Transient SSH check failure #$sshFailCount (PC online)"
         if ($sshFailCount -ge 20) {
             Log "[FATAL] SSH failed 20 consecutive times while PC online! Stopping VM (preserving build progress on disk) and waking agent..."
