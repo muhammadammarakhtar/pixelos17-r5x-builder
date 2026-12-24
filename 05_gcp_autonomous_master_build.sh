@@ -273,9 +273,9 @@ source build/envsetup.sh
 breakfast r5x userdebug || exit 1
 set -u
 
-echo "--- [Early Gate] Compiling Patched AIDL V4 Fingerprint HAL First to Guarantee Zero Compile Errors ---"
-m -j"$(nproc --all)" android.hardware.biometrics.fingerprint-service.r5x || exit 1
-echo "[EARLY FINGERPRINT HAL COMPILE PASSED] android.hardware.biometrics.fingerprint-service.r5x built cleanly!"
+echo "--- [Early Gate] Compiling Patched AIDL V4 Fingerprint HAL + QPR2 GPS IPC First to Guarantee Zero Compile Errors ---"
+m -j"$(nproc --all)" android.hardware.biometrics.fingerprint-service.r5x libgps.utils || exit 1
+echo "[EARLY FINGERPRINT & GPS HAL COMPILE PASSED] android.hardware.biometrics.fingerprint-service.r5x + libgps.utils built cleanly!"
 
 echo "--- Building PixelOS 17 QPR2 Recovery, vbmeta, AIDL V4 Fingerprint HAL & Signed OTA ZIP (Single Unified Pass) ---"
 (sleep 30 && sudo renice -n -10 -p $(pgrep -f 'siso|ninja|soong_build' | tr '\n' ' ') >/dev/null 2>&1 || true) &
