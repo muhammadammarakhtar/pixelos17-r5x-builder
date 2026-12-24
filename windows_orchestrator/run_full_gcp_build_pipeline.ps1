@@ -14,7 +14,7 @@ $key = "$HOME\.ssh\gcp_pixelos_ed25519"
 $pubKeyFile = "$HOME\.ssh\gcp_pixelos_ed25519.pub"
 $signingTar = "$destDir\private_signing_keys_DO_NOT_SHARE.tar.gz"
 $buildSh = "C:\Users\MUHAMMAD_AMMAR\.gemini\antigravity\scratch\pixelos17-r5x-builder\05_gcp_autonomous_master_build.sh"
-$dashSh = "C:\Users\MUHAMMAD_AMMAR\.gemini\antigravity\brain\909312c4-daa5-43d8-b815-ed650f610afa\scratch\live_dash.sh"
+$dashSh = "C:\Users\MUHAMMAD_AMMAR\.gemini\antigravity\scratch\pixelos17-r5x-builder\windows_orchestrator\live_dash.sh"
 $sshOpts = @("-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR", "-o", "ConnectTimeout=15", "-i", $key)
 
 Remove-Item -Force $ipFile, $finFlag, $orchLog -ErrorAction SilentlyContinue
