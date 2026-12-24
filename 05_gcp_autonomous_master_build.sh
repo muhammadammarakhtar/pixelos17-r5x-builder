@@ -54,7 +54,9 @@ NVME_DEVS=$(ls /dev/disk/by-id/google-local-nvme-ssd-* 2>/dev/null | sort || tru
 NVME_COUNT=$(echo "${NVME_DEVS}" | sed '/^$/d' | wc -l)
 SRC_DEV="/dev/disk/by-id/google-srcdisk"
 sudo mkdir -p /ssd_out /mnt/srcdisk
-sudo chown -R "$(id -u):$(id -g)" /ssd_out
+if [ "$(stat -c '%u:%g' /ssd_out 2>/dev/null)" != "$(id -u):$(id -g)" ]; then
+  sudo chown "$(id -u):$(id -g)" /ssd_out
+fi
 
 if [ "${NVME_COUNT}" -ge 2 ]; then
   echo "[NVMe Turbo] Detected ${NVME_COUNT} x 375GB Local NVMe Scratch SSDs! Striping RAID-0 (/dev/md0)..."
@@ -83,7 +85,9 @@ elif [ -b "${SRC_DEV}" ]; then
   if ! mountpoint -q /mnt/srcdisk; then
     sudo mount -o discard,noatime,nodiratime "${SRC_DEV}" /mnt/srcdisk
   fi
-  sudo chown -R "$(id -u):$(id -g)" /mnt/srcdisk
+  if [ "$(stat -c '%u:%g' /mnt/srcdisk 2>/dev/null)" != "$(id -u):$(id -g)" ]; then
+    sudo chown "$(id -u):$(id -g)" /mnt/srcdisk
+  fi
   WORK_DIR="/mnt/srcdisk/pixelos17"
   export TMPDIR="/mnt/srcdisk/tmp"
   export CCACHE_DIR="/mnt/srcdisk/ccache"
