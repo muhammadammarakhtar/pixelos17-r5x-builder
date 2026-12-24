@@ -38,9 +38,9 @@ Whenever building or updating **Realme 5s (`RMX1925` / unified codename `r5x`, Q
 ## Phase 4 — One-Word `"BUILD"` Trigger, PC-Off Persistent Cloud Auto-Stop & Pre-Flash Preservation
 1. **One-Word `"BUILD"` Command & Persistent Maximum VM Configuration (STRICT):**
    - Upon receiving **`BUILD`**, after completing Phases 1–3, link GCP billing and provision the highest allowed persistent-disk VM (`n2-custom-12-98304` or highest granted vCPU/RAM with `250 GB pd-ssd` `/ssd_out` bind-mounted onto `out` + `1000 GB` persistent `srcdisk`; **do NOT attach ephemeral `--local-ssd`** so guest `sudo shutdown -h now` always transitions cleanly to `TERMINATED` at `INR 0/hr` compute cost while preserving 100% of progress across PC shutdowns!), apply all maximum Linux kernel/memory/I/O/scheduler tunings, pass the Minute-1 `.NET SHA256` download self-test, and deploy `auto_poweroff_if_pc_offline.sh`.
-   - **Always give the user before/as compilation starts:**
-     1) Exact `cmd.exe` live viewer command: `C:\r5x_pixelos17\WATCH_LIVE_BUILD_PROGRESS.bat`
-     2) Exact expected return time (`IST`), so the user can **turn off their PC** while the cloud VM finishes compiling and auto-powers off (`TERMINATED` / `STOPPED` = `INR 0/hr` CPU/RAM cost) with 100% of progress saved on persistent disk.
+   - **Live Observation Until Compilation Starts + Return-Time Handover (STRICT):**
+     1) Immediately give the user `C:\r5x_pixelos17\WATCH_LIVE_BUILD_PROGRESS.bat` so they can watch live stats (`repo sync` → Stage 4 gates → Stage 5 `breakfast` & compilation startup) in real time, while building continuously without interruption.
+     2) The user keeps their PC ON **until actual Stage 5 compilation starts**, then asks for the return time and turns off their PC; provide the **exact expected return time (`IST`) for 100% build completion** so the user can turn off their PC while the cloud VM finishes compiling and auto-powers off (`TERMINATED` / `STOPPED` = `INR 0/hr` CPU/RAM cost) with 100% of progress saved on persistent disk.
 2. **Download & Keep Progress Saved (`STOP` VM — NEVER Delete Before Successful `adb sideload` Flash!):**
    - When the user returns, start the stopped VM, download & `.NET SHA256`-verify `recovery.img`, `vbmeta.img`, `PixelOS_r5x-17.0-Recovery-Sideload.zip`, and the signed OTA ROM `.zip` into `C:\r5x_pixelos17\`, and **IMMEDIATELY `STOP` (`gcloud compute instances stop`, DO NOT DELETE!) the VM** so compute cost drops to `INR 0/hr` while 100% of cloud progress remains safely preserved until flashing succeeds.
 

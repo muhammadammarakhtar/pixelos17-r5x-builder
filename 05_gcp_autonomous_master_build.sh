@@ -146,6 +146,9 @@ echo "==========================================================================
 echo "[STAGE 2/6] Initializing PixelOS 17 QPR2 (seventeen-qpr2) & muhammadammarakhtar r5x Forks..."
 echo "=============================================================================="
 cd "${WORK_DIR}"
+if [ -d "${WORK_DIR}/.repo" ]; then
+  find "${WORK_DIR}/.repo" -name "*.lock" -type f -delete 2>/dev/null || true
+fi
 repo init -u https://github.com/muhammadammarakhtar/android_manifest.git -b seventeen-qpr2 --git-lfs --no-clone-bundle || exit 1
 
 rm -rf .repo/local_manifests

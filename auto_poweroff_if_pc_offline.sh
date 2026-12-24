@@ -11,11 +11,19 @@ if [ -f "$PIDFILE" ]; then
 fi
 echo "$$" > "$PIDFILE"
 
+# Wait up to 180s for tmux session 'pos17' to be created first (eliminates startup race forever!)
+for _ in $(seq 1 90); do
+  if tmux has-session -t pos17 2>/dev/null || grep -q 'BUILD_COMPLETE_MARKER_SUCCESS' "$HOME/pixelos17_build.log" 2>/dev/null; then
+    break
+  fi
+  sleep 2
+done
+
 while ! grep -q 'BUILD_COMPLETE_MARKER_SUCCESS' "$HOME/pixelos17_build.log" 2>/dev/null; do
   if ! tmux has-session -t pos17 2>/dev/null && ! grep -q 'BUILD_COMPLETE_MARKER_SUCCESS' "$HOME/pixelos17_build.log" 2>/dev/null; then
     sleep 600
-    if ! pgrep -fa 'scp' >/dev/null 2>&1; then
-      echo "[AutoGuard $(date -u)] Session ended while PC offline; powering off VM to save credits & preserve disk." >> "$HOME/pixelos17_build.log"
+    if ! tmux has-session -t pos17 2>/dev/null && ! grep -q 'BUILD_COMPLETE_MARKER_SUCCESS' "$HOME/pixelos17_build.log" 2>/dev/null && ! pgrep -fa 'scp' >/dev/null 2>&1; then
+      echo "[AutoGuard $(date -u)] Session pos17 remained ended for 10m while PC offline; powering off VM to save credits & preserve disk." >> "$HOME/pixelos17_build.log"
       sudo shutdown -h now
       exit 0
     fi

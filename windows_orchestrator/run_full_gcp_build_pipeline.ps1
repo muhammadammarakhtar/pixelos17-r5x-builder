@@ -231,7 +231,12 @@ foreach ($amt in $autoMachineList) {
 $activeZone = ""
 $ip = ""
 
-# Reuse existing RUNNING pixelos17-monster in us-central1-a if already provisioned
+# Reuse existing RUNNING or TERMINATED/STOPPED pixelos17-monster in us-central1-a if already provisioned
+$existingStatus = ((& $gcloud compute instances describe pixelos17-monster --zone=us-central1-a --project=$proj --format="get(status)" 2>$null) -join "").Trim()
+if ($existingStatus -eq "TERMINATED" -or $existingStatus -eq "STOPPED") {
+    Log "Starting already-provisioned STOPPED pixelos17-monster in us-central1-a to preserve disk progress..."
+    & $gcloud compute instances start pixelos17-monster --zone=us-central1-a --project=$proj --quiet 2>&1 | ForEach-Object { Log "  $_" }
+}
 $existingIp = (& $gcloud compute instances describe pixelos17-monster --zone=us-central1-a --project=$proj --format="get(networkInterfaces[0].accessConfigs[0].natIP)" 2>$null)
 if ($LASTEXITCODE -eq 0 -and $existingIp -and $existingIp.Trim() -match "^\d+\.\d+\.\d+\.\d+$") {
     $activeZone = "us-central1-a"
@@ -332,7 +337,7 @@ if (Test-Path $guardSh) {
 if (Test-Path $dashSh) {
     & scp.exe @sshOpts $dashSh "ammar_gcp_pixelos@${ip}:~/live_dash.sh"
 }
-& ssh.exe -n @sshOpts "ammar_gcp_pixelos@$ip" "sed -i 's/\r$//' ~/05_gcp_autonomous_master_build.sh ~/live_dash.sh ~/auto_poweroff_if_pc_offline.sh 2>/dev/null || true; chmod +x ~/05_gcp_autonomous_master_build.sh ~/live_dash.sh ~/auto_poweroff_if_pc_offline.sh 2>/dev/null || true; if [ -f ~/auto_poweroff_if_pc_offline.sh ]; then nohup ~/auto_poweroff_if_pc_offline.sh </dev/null >/dev/null 2>&1 & fi; tmux new-session -d -s pos17 'bash ~/05_gcp_autonomous_master_build.sh'; if [ -f ~/live_dash.sh ]; then tmux split-window -t pos17 -v -l 5 'bash ~/live_dash.sh'; tmux select-pane -t pos17.0; fi; for d in /sys/block/sd*/queue/read_ahead_kb /sys/block/nvme*/queue/read_ahead_kb; do [ -f `"`$d`" ] && echo 2048 | sudo tee `"`$d`" >/dev/null; done"
+& ssh.exe -n @sshOpts "ammar_gcp_pixelos@$ip" "sed -i 's/\r$//' ~/05_gcp_autonomous_master_build.sh ~/live_dash.sh ~/auto_poweroff_if_pc_offline.sh 2>/dev/null || true; chmod +x ~/05_gcp_autonomous_master_build.sh ~/live_dash.sh ~/auto_poweroff_if_pc_offline.sh 2>/dev/null || true; tmux new-session -d -s pos17 'bash ~/05_gcp_autonomous_master_build.sh'; if [ -f ~/live_dash.sh ]; then tmux split-window -t pos17 -v -l 5 'bash ~/live_dash.sh'; tmux select-pane -t pos17.0; fi; if [ -f ~/auto_poweroff_if_pc_offline.sh ]; then nohup ~/auto_poweroff_if_pc_offline.sh </dev/null >/dev/null 2>&1 & fi; for d in /sys/block/sd*/queue/read_ahead_kb /sys/block/nvme*/queue/read_ahead_kb; do [ -f `"`$d`" ] && echo 2048 | sudo tee `"`$d`" >/dev/null; done"
 
 Set-Content -Path $ipFile -Value $ip -NoNewline -Encoding Ascii
 Log "Build tmux session 'pos17' LIVE on $ip! Monitoring until BUILD_COMPLETE_MARKER_SUCCESS..."
