@@ -10,7 +10,7 @@
   1. `muhammadammarakhtar/android_manifest` (`seventeen-qpr2`) -> `19262b2d6e8a` (tracks `android-17.0.0_r2` + `PixelOS-AOSP/proprietary_vendor_pixel_gms-17.2` + `muhammadammarakhtar/android_vendor_lineage`)
   2. `muhammadammarakhtar/android_vendor_lineage` (`seventeen-qpr2`) -> `818d9830efaa` (`CP4A` release config + Linux 4.14 `native_app_zygote=DISABLED`, `native_framework_prototype=DISABLED` & 3 PCC `UID 30119` System Intelligence flags `DISABLED`)
   3. `muhammadammarakhtar/android_device_realme_r5x` (`pixelos-17`) -> `6817d7cdb82f` (bumped `ro.bpf.kver_override=5.15.136` for Android 17 QPR2 + `OppoDevice` `mSyncCv` TrustZone barrier + `r5x_fids` persistence + `custom_r5x.mk` + `BOARD_EXT4_SHARE_DUP_BLOCKS := true`)
-  4. `muhammadammarakhtar/vendor_realme_r5x` (`android-17`) -> `49a8d5de4982` (`@2.1-service` `0x01ad94 -> 0xd503201f` `NOP`)
+  4. `muhammadammarakhtar/vendor_realme_r5x` (`android-17`) -> `394091e` (`@2.1-service` `0x01ad94 -> 0xd503201f` `NOP` + 250 `_vendor` HIDL `shared_libs` links for Android 17 QPR2 removed QTI HIDL interfaces)
   5. `muhammadammarakhtar/kernel_realme_sm6125` (`android-17`) -> `204bb51dd76f` (`CONFIG_CRYPTO_SHA1=y`, Linux `4.14.357-openela`)
   6. `muhammadammarakhtar/local_manifest` (`pixelos-17`) -> `23556007e8a4`
   7. `muhammadammarakhtar/pixelos17-r5x-builder` (`main`) -> `debb955`
