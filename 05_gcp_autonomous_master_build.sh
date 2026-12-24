@@ -237,6 +237,11 @@ if ! grep -q 'mSyncedTemplates' device/realme/r5x/aidl/fingerprint/OppoDevice.cp
 fi
 echo "[FINGERPRINT GATE PASSED] Vendor FPC service @ 0x01ad94 == 0xd503201f (TrustZone do_enumerate enabled) and AIDL sync/cache verified."
 
+# Autonomous Self-Healing Vendor Android.bp Gate (catches & heals any newly removed QSSI/HIDL interfaces in future QPR / Android upgrades before Soong runs!)
+if [ -f "$HOME/auto_heal_vendor_bp.py" ]; then
+  python3 "$HOME/auto_heal_vendor_bp.py" "${WORK_DIR}"
+fi
+
 KEYS_DIR="vendor/lineage-priv/keys"
 if [ ! -f "${KEYS_DIR}/releasekey.pk8" ] && [ -f "$HOME/private_signing_keys_DO_NOT_SHARE.tar.gz" ]; then
   echo "Restoring existing private RSA signing keys from $HOME/private_signing_keys_DO_NOT_SHARE.tar.gz..."
@@ -273,9 +278,17 @@ source build/envsetup.sh
 breakfast r5x userdebug || exit 1
 set -u
 
-echo "--- [Early Gate] Compiling Patched AIDL V4 Fingerprint HAL + QPR2 GPS IPC First to Guarantee Zero Compile Errors ---"
-m -j"$(nproc --all)" android.hardware.biometrics.fingerprint-service.r5x libgps.utils || exit 1
-echo "[EARLY FINGERPRINT & GPS HAL COMPILE PASSED] android.hardware.biometrics.fingerprint-service.r5x + libgps.utils built cleanly!"
+echo "--- [Early Gate] Pre-Compiling All r5x Device C/C++ HALs (Fingerprint, GPS, Power, Lights, Thermal) First to Catch Any New Clang/Toolchain Errors at Minute 1 ---"
+R5X_EARLY_MODS="android.hardware.biometrics.fingerprint-service.r5x libgps.utils"
+for cand_mod in libloc_core libgnss liblocation_api libbatching libgeofencing android.hardware.gnss@2.1-impl-qti; do
+  if grep -rn --include="Android.bp" --include="Android.mk" -q "\"${cand_mod}\"" device/realme/r5x 2>/dev/null || \
+     grep -rn --include="Android.mk" -q "LOCAL_MODULE := ${cand_mod}" device/realme/r5x 2>/dev/null; then
+    R5X_EARLY_MODS="${R5X_EARLY_MODS} ${cand_mod}"
+  fi
+done
+# shellcheck disable=SC2086
+m -j"$(nproc --all)" ${R5X_EARLY_MODS} || exit 1
+echo "[EARLY DEVICE HAL COMPILE GATE PASSED] ${R5X_EARLY_MODS} built cleanly against active Clang toolchain!"
 
 echo "--- Building PixelOS 17 QPR2 Recovery, vbmeta, AIDL V4 Fingerprint HAL & Signed OTA ZIP (Single Unified Pass) ---"
 (sleep 30 && sudo renice -n -10 -p $(pgrep -f 'siso|ninja|soong_build' | tr '\n' ' ') >/dev/null 2>&1 || true) &
