@@ -20,7 +20,7 @@ if not BP_PATH.is_file():
     sys.exit(0)
 
 tree_ifaces = set()
-for top in ["vendor", "hardware", "device", "system", "frameworks", "packages"]:
+for top in ["vendor/qcom", "hardware"]:
     base = ROOT / top
     if not base.exists():
         continue
