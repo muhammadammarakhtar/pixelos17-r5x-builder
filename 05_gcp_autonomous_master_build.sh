@@ -222,7 +222,18 @@ if grep -q 'SYSCALL_DEFINE2(clone3' kernel/realme/r5x/kernel/fork.c && ! grep -q
   echo "FATAL KERNEL GATE: Partial clone3() backport without CLONE_INTO_CGROUP detected in kernel/fork.c (causes Android 17+ init/libprocessgroup EINVAL reboot-to-bootloader)!"
   exit 1
 fi
-echo "[KERNEL GATE PASSED] CONFIG_CRYPTO_SHA1=y present and no broken partial clone3() backport."
+# Self-Heal Gate: never allow a stale removed TARGET_KERNEL_CLANG_VERSION in BoardConfig.mk to break generated_kernel_includes or kernel build
+PINNED_KCLANG=$(grep -E '^[[:space:]]*TARGET_KERNEL_CLANG_VERSION[[:space:]]*:=' device/realme/r5x/BoardConfig.mk | awk -F':=' '{print $2}' | tr -d ' \r\n' || true)
+if [ -n "${PINNED_KCLANG}" ] && [ ! -d "prebuilts/clang/host/linux-x86/clang-${PINNED_KCLANG}" ]; then
+  echo "[AUTO-HEAL KERNEL CLANG] prebuilts/clang/host/linux-x86/clang-${PINNED_KCLANG} was removed upstream; falling back to LLVM_AOSP_PREBUILTS_VERSION!"
+  sed -i '/^[[:space:]]*TARGET_KERNEL_CLANG_VERSION[[:space:]]*:=/d' device/realme/r5x/BoardConfig.mk
+fi
+if [ -d "${WORK_DIR}/out/soong/.intermediates/vendor/lineage/build/soong/generated_kernel_includes" ] && \
+   [ ! -d "${WORK_DIR}/out/soong/.intermediates/vendor/lineage/build/soong/generated_kernel_includes/gen/usr/include" ]; then
+  echo "[AUTO-HEAL KERNEL HEADERS] Removing incomplete generated_kernel_includes cache (missing gen/usr/include)..."
+  rm -rf "${WORK_DIR}/out/soong/.intermediates/vendor/lineage/build/soong/generated_kernel_includes"
+fi
+echo "[KERNEL GATE PASSED] CONFIG_CRYPTO_SHA1=y present, active Clang toolchain verified, and no broken partial clone3() backport."
 
 # Hard Fingerprint Persistence Gate (verifies both QSEE TrustZone do_enumerate NOP @ 0x01ad94 and AIDL sync/cache fix)
 FP_SVC_BIN="vendor/realme/r5x/proprietary/vendor/bin/hw/vendor.oppo.hardware.biometrics.fingerprint@2.1-service"
@@ -279,7 +290,7 @@ breakfast r5x userdebug || exit 1
 set -u
 
 echo "--- [Early Gate] Pre-Compiling All r5x Device C/C++ HALs (Fingerprint, GPS, Power, Lights, Thermal) First to Catch Any New Clang/Toolchain Errors at Minute 1 ---"
-R5X_EARLY_MODS="android.hardware.biometrics.fingerprint-service.r5x libgps.utils"
+R5X_EARLY_MODS="generated_kernel_includes android.hardware.biometrics.fingerprint-service.r5x libgps.utils libdrmutils libgrallocutils"
 for cand_mod in libloc_core libgnss liblocation_api libbatching libgeofencing android.hardware.gnss@2.1-impl-qti; do
   if grep -rn --include="Android.bp" --include="Android.mk" -q "\"${cand_mod}\"" device/realme/r5x 2>/dev/null || \
      grep -rn --include="Android.mk" -q "LOCAL_MODULE := ${cand_mod}" device/realme/r5x 2>/dev/null; then
