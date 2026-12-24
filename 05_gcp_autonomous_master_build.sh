@@ -290,7 +290,7 @@ breakfast r5x userdebug || exit 1
 set -u
 
 echo "--- [Early Gate] Pre-Compiling All r5x Device C/C++ HALs (Fingerprint, GPS, Power, Lights, Thermal) First to Catch Any New Clang/Toolchain Errors at Minute 1 ---"
-R5X_EARLY_MODS="generated_kernel_includes android.hardware.biometrics.fingerprint-service.r5x libgps.utils libdrmutils libgrallocutils"
+R5X_EARLY_MODS="android.hardware.biometrics.fingerprint-service.r5x libgps.utils libdrmutils libgrallocutils"
 for cand_mod in libloc_core libgnss liblocation_api libbatching libgeofencing android.hardware.gnss@2.1-impl-qti; do
   if grep -rn --include="Android.bp" --include="Android.mk" -q "\"${cand_mod}\"" device/realme/r5x 2>/dev/null || \
      grep -rn --include="Android.mk" -q "LOCAL_MODULE := ${cand_mod}" device/realme/r5x 2>/dev/null; then
