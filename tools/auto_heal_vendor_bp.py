@@ -25,7 +25,8 @@ for top in ["vendor", "hardware", "device", "system", "frameworks", "packages"]:
     if not base.exists():
         continue
     for dirpath, dirnames, filenames in os.walk(base):
-        if dirpath.startswith(str(R5X_VENDOR)) or "/.git" in dirpath:
+        dirnames[:] = [d for d in dirnames if d not in (".git", "proprietary")]
+        if dirpath.startswith(str(R5X_VENDOR)):
             dirnames[:] = []
             continue
         if "Android.bp" in filenames:
