@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 PREV_RX=$(awk '/ens|eth/ {sum+=$2} END {print sum+0}' /proc/net/dev)
-while tmux has-session -t pos17 2>/dev/null; do
+while [ "$(tmux list-panes -t pos17 2>/dev/null | wc -l)" -ge 2 ]; do
   sleep 1
   NOW_RX=$(awk '/ens|eth/ {sum+=$2} END {print sum+0}' /proc/net/dev)
   DIFF_MB=$(awk -v n="$NOW_RX" -v p="$PREV_RX" 'BEGIN {printf "%.1f", (n-p)/1048576}')

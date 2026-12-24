@@ -43,7 +43,7 @@ watchdog_loop() {
 }
 watchdog_loop &
 WATCHDOG_PID=$!
-trap 'kill ${WATCHDOG_PID} 2>/dev/null || true' EXIT
+trap 'kill ${WATCHDOG_PID} 2>/dev/null || true; tmux kill-session -t pos17 2>/dev/null || true' EXIT
 
 exec > >(tee -a "${LOG_FILE}") 2>&1
 
@@ -110,6 +110,11 @@ for d in /sys/block/sd*/queue/read_ahead_kb /sys/block/nvme*/queue/read_ahead_kb
 done
 unset OUT_DIR
 
+export PATH="$HOME/.bin:$PATH"
+export USE_CCACHE=1
+export CCACHE_EXEC=/usr/bin/ccache
+
+if [ "${SKIP_REPO_SYNC:-0}" -ne 1 ]; then
 echo "=============================================================================="
 echo "[STAGE 1/6] Installing Ubuntu 24.04 Build Dependencies, Repo & Git LFS..."
 echo "=============================================================================="
@@ -133,7 +138,6 @@ fi
 mkdir -p ~/.bin
 curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo > ~/.bin/repo
 chmod a+x ~/.bin/repo
-export PATH="$HOME/.bin:$PATH"
 
 git lfs install
 git config --global user.name "Muhammad Ammar"
@@ -141,8 +145,6 @@ git config --global user.email "mdammarakhtar158@gmail.com"
 git config --global color.ui true
 git config --global trailer.changeid.key "Change-Id"
 
-export USE_CCACHE=1
-export CCACHE_EXEC=/usr/bin/ccache
 ccache -M 50G
 ccache -o compression=true
 
@@ -165,6 +167,10 @@ if ! repo sync -c --force-sync --optimized-fetch --no-tags --no-clone-bundle --p
   repo sync -c --force-sync --optimized-fetch --no-tags --no-clone-bundle --prune -j4 || exit 1
 fi
 repo forall -c 'if [ -f .gitattributes ] && grep -q "filter=lfs" .gitattributes; then git lfs pull; fi' || true
+else
+echo "[FAST-RESUME] SKIP_REPO_SYNC=1: Reusing 100% synced /mnt/srcdisk/pixelos17 workspace directly!"
+cd "${WORK_DIR}"
+fi
 
 echo "=============================================================================="
 echo "[STAGE 4/6] Checking QPR2 Security Patch, Pixel GMS 17.2, CP4A/BPF/Kernel/FP Gates & Keys..."
