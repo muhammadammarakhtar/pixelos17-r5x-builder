@@ -143,10 +143,10 @@ ccache -M 50G
 ccache -o compression=true
 
 echo "=============================================================================="
-echo "[STAGE 2/6] Initializing PixelOS 17 & muhammadammarakhtar r5x Forks..."
+echo "[STAGE 2/6] Initializing PixelOS 17 QPR2 (seventeen-qpr2) & muhammadammarakhtar r5x Forks..."
 echo "=============================================================================="
 cd "${WORK_DIR}"
-repo init -u https://github.com/muhammadammarakhtar/android_manifest.git -b seventeen --git-lfs --no-clone-bundle || exit 1
+repo init -u https://github.com/muhammadammarakhtar/android_manifest.git -b seventeen-qpr2 --git-lfs --no-clone-bundle || exit 1
 
 rm -rf .repo/local_manifests
 git clone -b pixelos-17 https://github.com/muhammadammarakhtar/local_manifest.git .repo/local_manifests || exit 1
@@ -160,18 +160,45 @@ fi
 repo forall -c 'if [ -f .gitattributes ] && grep -q "filter=lfs" .gitattributes; then git lfs pull; fi' || true
 
 echo "=============================================================================="
-echo "[STAGE 4/6] Checking Security Patch, Kernel Bootability Gate & Signing Keys..."
+echo "[STAGE 4/6] Checking QPR2 Security Patch, Pixel GMS 17.2, CP4A/BPF/Kernel/FP Gates & Keys..."
 echo "=============================================================================="
-cat vendor/lineage/release/flag_values/cp2a/RELEASE_PLATFORM_SECURITY_PATCH.textproto
-
-# Hard Upstream Official PixelOS Security Patch Parity Gate (ensures we NEVER build behind official PixelOS-AOSP)
-LOCAL_ASB=$(grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}' vendor/lineage/release/flag_values/cp2a/RELEASE_PLATFORM_SECURITY_PATCH.textproto | head -n 1)
-UPSTREAM_ASB=$(curl -fsSL https://raw.githubusercontent.com/PixelOS-AOSP/android_vendor_lineage/seventeen/release/flag_values/cp2a/RELEASE_PLATFORM_SECURITY_PATCH.textproto 2>/dev/null | grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}' | head -n 1 || true)
-if [ -n "${UPSTREAM_ASB}" ] && [[ "${LOCAL_ASB}" < "${UPSTREAM_ASB}" ]]; then
-  echo "FATAL SECURITY PATCH PARITY GATE: Local security patch (${LOCAL_ASB}) is older than official PixelOS-AOSP (${UPSTREAM_ASB})! Sync muhammadammarakhtar forks first!"
+ASB_FILE=""
+for cand in \
+  vendor/lineage/release/flag_values/cp4a/RELEASE_PLATFORM_SECURITY_PATCH.textproto \
+  build/release/flag_values/cp4a/RELEASE_PLATFORM_SECURITY_PATCH.textproto \
+  vendor/lineage/release/flag_values/cp2a/RELEASE_PLATFORM_SECURITY_PATCH.textproto; do
+  if [ -f "${cand}" ]; then
+    ASB_FILE="${cand}"
+    break
+  fi
+done
+if [ -z "${ASB_FILE}" ]; then
+  echo "FATAL SECURITY PATCH GATE: Could not locate RELEASE_PLATFORM_SECURITY_PATCH.textproto!"
   exit 1
 fi
-echo "[SECURITY PATCH PARITY GATE PASSED] Building latest official PixelOS security patch: ${LOCAL_ASB} (upstream: ${UPSTREAM_ASB:-offline})."
+cat "${ASB_FILE}"
+LOCAL_ASB=$(grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}' "${ASB_FILE}" | head -n 1)
+if [[ "${LOCAL_ASB}" < "2026-12-05" ]]; then
+  echo "FATAL SECURITY PATCH PARITY GATE: Local security patch (${LOCAL_ASB}) is older than 2026-12-05 (Android 17 QPR2)!"
+  exit 1
+fi
+echo "[SECURITY PATCH PARITY GATE PASSED] Building Android 17 QPR2 (CP4A) Security Patch: ${LOCAL_ASB}."
+
+# Gate 2: Pixel GMS 17.2 + CP4A Linux 4.14 Zygote/PCC + QPR2 BPF 5.15.136 Gate
+if [ ! -d "vendor/pixel/gms" ]; then
+  echo "FATAL PIXEL GMS GATE: vendor/pixel/gms (proprietary_vendor_pixel_gms-17.2) missing!"
+  exit 1
+fi
+if [ ! -f "vendor/lineage/release/aconfig/cp4a/android.os/native_app_zygote_flag_values.textproto" ] || \
+   [ ! -f "vendor/lineage/release/aconfig/cp4a/android.app.privatecompute.flags/enable_pcc_framework_support_flag_values.textproto" ]; then
+  echo "FATAL CP4A STABILITY GATE: Missing cp4a native_app_zygote or PCC UID 30119 overrides!"
+  exit 1
+fi
+if ! grep -q '^ro\.bpf\.kver_override=5\.15\.136' device/realme/r5x/configs/props/product.prop; then
+  echo "FATAL QPR2 BPF GATE: ro.bpf.kver_override=5.15.136 missing in device/realme/r5x/configs/props/product.prop!"
+  exit 1
+fi
+echo "[QPR2 PIXEL GMS 17.2 + CP4A + BPF 5.15.136 GATE PASSED] All Android 17 QPR2 flagship & stability requirements verified."
 
 # Hard Kernel Bootability Gate (prevents T+12s init/netd/clone3 reboot-to-bootloader forever)
 if ! grep -q '^CONFIG_CRYPTO_SHA1=y' kernel/realme/r5x/arch/arm64/configs/r5x_defconfig; then
@@ -237,7 +264,8 @@ echo "--- [Early Gate] Compiling Patched AIDL V4 Fingerprint HAL First to Guaran
 m -j"$(nproc --all)" android.hardware.biometrics.fingerprint-service.r5x || exit 1
 echo "[EARLY FINGERPRINT HAL COMPILE PASSED] android.hardware.biometrics.fingerprint-service.r5x built cleanly!"
 
-echo "--- Building PixelOS 17 Recovery, vbmeta, AIDL V4 Fingerprint HAL & Signed OTA ZIP (Single Unified Pass) ---"
+echo "--- Building PixelOS 17 QPR2 Recovery, vbmeta, AIDL V4 Fingerprint HAL & Signed OTA ZIP (Single Unified Pass) ---"
+(sleep 30 && sudo renice -n -10 -p $(pgrep -f 'siso|ninja|soong_build' | tr '\n' ' ') >/dev/null 2>&1 || true) &
 m -j"$(nproc --all)" recoveryimage vbmetaimage pixelos signapk || exit 1
 
 echo "=============================================================================="
