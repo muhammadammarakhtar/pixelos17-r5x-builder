@@ -1,20 +1,20 @@
-# Quota & Engineering Checkpoint — 100% Build, SHA-256 Download & Cloud Teardown COMPLETE (2026-12-14)
+# Quota & Engineering Checkpoint — PixelOS Android 17 QPR2 (`seventeen-qpr2` / `CP4A`) Cloud Build Active (2026-12-24)
 
-- **Cloud & Billing Status (`0` Active Cloud Cost):**
-  - GCP VM `pixelos17-monster` & all disks: **DELETED (`0` remaining)**
-  - GCP Billing (`project-4eb0cf4b-67ee-40cb-b5f`): **UNLINKED (`billingEnabled: false`)**
-- **Verified Local Deliverables in `C:\r5x_pixelos17\` (100% `.NET SHA256` Match):**
-  - `recovery.img` (`67,108,864` bytes) -> `8a29a1ab1a6882b964eb74949120b5633c3a23e84ad51f8f758355f563dd9791`
-  - `vbmeta.img` (`65,536` bytes) -> `4b568801543d448fb2b142402e105b7dd74f6d2710bc68d48d14c11a72177bbf`
-  - `PixelOS_r5x-17.0-Recovery-Sideload.zip` (`67,178,357` bytes, signed with private RSA-2048 `release-keys`) -> `0d20b74729fa087000bdc26ddffb63c1af4b00643fd499b93b16f10d7adf5714`
-  - `PixelOS_r5x-17.0-20261214-0231.zip` (`2,629,495,937` bytes, signed with private RSA-2048 `release-keys`) -> `469422cd056221895b79f218d337d39091bf54626beb493436017396e6ede5a4`
-- **Verified Inside Built ROM Images Before Teardown:**
-  - `ro.build.version.security_patch=2026-12-01`
-  - `ro.build.tags=release-keys`
-  - Latest Pixel GMS-17 (`Phonesky` Play Store, `PrebuiltGmsCore` Play Services, Pixel Flagship Suite) + Dec 2026 Mainline `apex36` Google Play System Update modules
-  - `/vendor/bin/hw/vendor.oppo.hardware.biometrics.fingerprint@2.1-service` @ `0x01ad94` == `0xd503201f` (`NOP`)
-  - `/vendor/bin/hw/android.hardware.biometrics.fingerprint-service.r5x` with `mSyncCv` 200ms TrustZone barrier + `r5x_fids` persistent cache + `rem=9999` / `1001,1002` / `createSession()` fixes
-- **Next Steps:**
-  1. User manually dirty-flashes updated recovery + ROM keeping 100% of apps & data via `C:\r5x_pixelos17\UPGRADE_KEEP_DATA_PIXELOS17.bat` (and enables Rooted debugging for core audit).
-  2. Automatic 100% Every-Component Post-Reboot Core Audit on Realme 5s (`180fe330`), ending with `adb unroot` & Rooted debugging OFF.
-  3. After user manually confirms fingerprint reboot persistence is 100% eradicated: thorough GCP high-power VM quota upgrade guide (`32-64+ vCPU`, `128-256 GiB RAM`, high-IOPS SSD).
+- **Active Cloud Build VM:**
+  - Instance: `pixelos17-monster` in `us-central1-a` (`n2-custom-12-98304` — `12 vCPU, 96 GiB RAM`, `250 GB pd-ssd` `/ssd_out` + `1000 GB` persistent `srcdisk`)
+  - Live External IP (resumed `07:50 AM IST`): `34.9.112.188` (recorded in `C:\r5x_pixelos17\current_vm_ip.txt`)
+  - Minute-1 `.NET SHA256` Download Self-Test: **PASSED 100%**
+  - PC-Offline Cloud Auto-Stop Guard (`auto_poweroff_if_pc_offline.sh`): **ACTIVE & RACE-PROOFED (`7de0a57`)** (waits for `pos17` startup, launches strictly after `tmux new-session -d -s pos17`, re-verifies `! tmux has-session -t pos17` after `sleep 600`, and automatically transitions VM to `TERMINATED` / `STOPPED` = `INR 0/hr` compute cost 11 minutes after `BUILD_COMPLETE_MARKER_SUCCESS` while preserving 100% of progress & signed ROM on persistent disk)
+  - User Live Observation Rule: User watches live stats via `C:\r5x_pixelos17\WATCH_LIVE_BUILD_PROGRESS.bat` until Stage 5 compilation starts, asks for expected 100% `IST` return time once compilation begins, and only then turns off PC.
+- **All GitHub Repositories Synced & Pushed Before Build (`github.com/muhammadammarakhtar/*`):**
+  1. `muhammadammarakhtar/android_manifest` (`seventeen-qpr2`) -> `19262b2d6e8a` (tracks `android-17.0.0_r2` + `PixelOS-AOSP/proprietary_vendor_pixel_gms-17.2` + `muhammadammarakhtar/android_vendor_lineage`)
+  2. `muhammadammarakhtar/android_vendor_lineage` (`seventeen-qpr2`) -> `818d9830efaa` (`CP4A` release config + Linux 4.14 `native_app_zygote=DISABLED`, `native_framework_prototype=DISABLED` & 3 PCC `UID 30119` System Intelligence flags `DISABLED`)
+  3. `muhammadammarakhtar/android_device_realme_r5x` (`pixelos-17`) -> `6817d7cdb82f` (bumped `ro.bpf.kver_override=5.15.136` for Android 17 QPR2 + `OppoDevice` `mSyncCv` TrustZone barrier + `r5x_fids` persistence + `custom_r5x.mk` + `BOARD_EXT4_SHARE_DUP_BLOCKS := true`)
+  4. `muhammadammarakhtar/vendor_realme_r5x` (`android-17`) -> `49a8d5de4982` (`@2.1-service` `0x01ad94 -> 0xd503201f` `NOP`)
+  5. `muhammadammarakhtar/kernel_realme_sm6125` (`android-17`) -> `204bb51dd76f` (`CONFIG_CRYPTO_SHA1=y`, Linux `4.14.357-openela`)
+  6. `muhammadammarakhtar/local_manifest` (`pixelos-17`) -> `23556007e8a4`
+  7. `muhammadammarakhtar/pixelos17-r5x-builder` (`main`) -> `debb955`
+- **Strict Resume Procedure When User Returns:**
+  1. Start `TERMINATED` `pixelos17-monster` (if auto-stopped while PC was off), verify `BUILD_COMPLETE_MARKER_SUCCESS`, download & `.NET SHA256`-verify all 4 deliverables (`recovery.img`, `vbmeta.img`, `PixelOS_r5x-17.0-Recovery-Sideload.zip`, `PixelOS_r5x-*.zip`) into `C:\r5x_pixelos17\`, and **IMMEDIATELY `STOP` (`gcloud compute instances stop`, DO NOT DELETE YET!) the VM** so compute cost stays `INR 0/hr` while 100% of cloud progress remains saved.
+  2. Provide copy-paste `adb sideload` dirty-flash commands for user manual flashing.
+  3. **STRICTLY ONLY AFTER** user successfully flashes via `adb sideload` and the automatic **100% every-component post-reboot ADB audit** passes (`adb unroot` at end): run `windows_orchestrator\teardown_after_flash_success.ps1` to delete the VM + all disks (`0` remaining) and completely disable Google Cloud billing (`billingEnabled: false`).
