@@ -1,11 +1,9 @@
 # Quota & Engineering Checkpoint — PixelOS Android 17 QPR2 (`seventeen-qpr2` / `CP4A`) Cloud Build Active (2026-12-24)
 
-- **Active Cloud Build VM:**
-  - Instance: `pixelos17-monster` in `us-central1-a` (`n2-custom-12-98304` — `12 vCPU, 96 GiB RAM`, `250 GB pd-ssd` `/ssd_out` + `1000 GB` persistent `srcdisk`)
-  - Live External IP (resumed `07:50 AM IST`): `34.9.112.188` (recorded in `C:\r5x_pixelos17\current_vm_ip.txt`)
-  - Minute-1 `.NET SHA256` Download Self-Test: **PASSED 100%**
-  - PC-Offline Cloud Auto-Stop Guard (`auto_poweroff_if_pc_offline.sh`): **ACTIVE & RACE-PROOFED (`7de0a57`)** (waits for `pos17` startup, launches strictly after `tmux new-session -d -s pos17`, re-verifies `! tmux has-session -t pos17` after `sleep 600`, and automatically transitions VM to `TERMINATED` / `STOPPED` = `INR 0/hr` compute cost 11 minutes after `BUILD_COMPLETE_MARKER_SUCCESS` while preserving 100% of progress & signed ROM on persistent disk)
-  - User Live Observation Rule: User watches live stats via `C:\r5x_pixelos17\WATCH_LIVE_BUILD_PROGRESS.bat` until Stage 5 compilation starts, asks for expected 100% `IST` return time once compilation begins, and only then turns off PC.
+- **Active Cloud Build VM (PAUSED AT `INR 0/hr` FOR 5-HOUR QUOTA RESET):**
+  - **5h Quota Guard Triggered (`0.34% <= 2%`, Gemini Weekly `54.14%`):** Resets at **`2026-12-24 12:13:54 PM IST` (`06:43:54Z`)**.
+  - Instance: `pixelos17-monster` in `us-central1-a` (`n2-custom-12-98304` — **STOPPED / `TERMINATED` = `INR 0/hr` compute cost**) with **100% of `repo sync` (`770` repos / `250 GB`), Stage 4 passed gates, and `vendor_realme_r5x@394091e` fix preserved on `/mnt/srcdisk` + `/ssd_out`!**
+  - **Exact 1-Step Resume Command When 5h Quota Resets:** Start `pixelos17-monster`, update `C:\r5x_pixelos17\current_vm_ip.txt`, sync `vendor/realme/r5x` to `origin/android-17` (`394091e`), and launch `tmux` session `pos17` with **`SKIP_REPO_SYNC=1 bash ~/05_gcp_autonomous_master_build.sh`** + `live_dash.sh` + `setsid -f ~/auto_poweroff_if_pc_offline.sh` + `attach_dec2026_monitor.ps1` (jumps straight into Stage 5 compilation in seconds without re-running `repo sync`!).
 - **All GitHub Repositories Synced & Pushed Before Build (`github.com/muhammadammarakhtar/*`):**
   1. `muhammadammarakhtar/android_manifest` (`seventeen-qpr2`) -> `19262b2d6e8a` (tracks `android-17.0.0_r2` + `PixelOS-AOSP/proprietary_vendor_pixel_gms-17.2` + `muhammadammarakhtar/android_vendor_lineage`)
   2. `muhammadammarakhtar/android_vendor_lineage` (`seventeen-qpr2`) -> `818d9830efaa` (`CP4A` release config + Linux 4.14 `native_app_zygote=DISABLED`, `native_framework_prototype=DISABLED` & 3 PCC `UID 30119` System Intelligence flags `DISABLED`)
