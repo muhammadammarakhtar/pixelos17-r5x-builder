@@ -192,10 +192,8 @@ while ($true) {
         break
     }
     if ($joined -match "STATE:FAILED") {
-        Log "[FATAL] Build session exited without BUILD_COMPLETE_MARKER_SUCCESS! Stopping VM (preserving compiled targets on disk for instant inspection) and waking agent:"
+        Log "[AUTO-HEAL WAKEUP] Build session hit an error while PC online! Keeping VM warm & 100% data preserved (auto_poweroff_if_pc_offline.sh pauses VM after 10m if offline) and waking agent immediately to fix & resume:"
         $statusOut | ForEach-Object { Log "  $_" }
-        Set-Content -Path $finFlag -Value "STOPPED_PRESERVED_BUILD_ERROR" -Encoding Ascii
-        Stop-PreserveFinishedBuild $activeZone
         exit 3
     }
     $progressLine = ($statusOut | Where-Object { $_ -notmatch "^STATE:" } | Select-Object -First 2) -join " | "
