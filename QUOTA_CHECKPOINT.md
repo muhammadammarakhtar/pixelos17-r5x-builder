@@ -1,9 +1,10 @@
-# Saved Progress Checkpoint — PixelOS Android 17 QPR2 (`seventeen-qpr2` / `CP4A`) Safely Stopped & 100% Preserved (2026-12-24 23:35 IST)
+# Active Build Checkpoint — PixelOS Android 17 QPR2 (`seventeen-qpr2` / `CP4A`) Resumed From `55.4%+` (2026-12-25)
 
-- **Cloud VM State (`INR 0/hr` Compute Cost — 100% Progress Preserved on Persistent Disks):**
-  - Instance: `pixelos17-monster` in `us-central1-a` (`n2-custom-12-98304` — **`TERMINATED` / `STOPPED` = `INR 0/hr` CPU & RAM cost**, NOT deleted).
+- **Cloud VM State (RESUMED & COMPILING FROM `55.4%+` / `138,090+` TARGETS DONE):**
+  - Instance: `pixelos17-monster` in `us-central1-a` (`n2-custom-12-98304` — `12 vCPU, 96 GiB RAM`, **NEVER delete on any error**; keep warm for instant online self-healing, or pause/`STOP` at `INR 0/hr` when offline).
   - Preserved Source Disk (`/mnt/srcdisk` — `1000 GB`): **`258 GB` / `770` git repositories 100% synced** on Android 17 QPR2 (`seventeen-qpr2` / `CP4A`, `2026-12-05` Security Patch + `proprietary_vendor_pixel_gms-17.2`) + `50 GB` compressed `ccache`.
-  - Preserved Build Output Disk (`/ssd_out` — `250 GB pd-ssd`): **`73 GB` / `138,090+` of `248,973` targets (`55.4%+`) already compiled** and ready for instant incremental resume (`SKIP_REPO_SYNC=1`).
+  - Preserved Build Output Disk (`/ssd_out` — `250 GB pd-ssd`): **`73 GB` / `138,090+` of `248,973` targets (`55.4%+`) already compiled**, resuming via `SKIP_REPO_SYNC=1` + all-55-HAL Early Compile Gate.
+  - **Pending Post-Flash Task (STRICTLY AFTER Successful `adb sideload` Flash + 100% Rooted OS Audit + Cloud Teardown):** Create & sync complete PC-reset-proof backup into private GitHub repository `github.com/muhammadammarakhtar/r5x-aosp-eternal-vault` containing 100% of this `"AOSP"` conversation (`909312c4-daa5-43d8-b815-ed650f610afa` transcripts, artifacts, audit reports), `GEMINI.md`, `C:\r5x_pixelos17\` scripts/ledger/checksums/fpdata_backup, private signing key verification, and 1-click PC-reset restore script.
 - **All Fixes Permanently Committed & Pushed to `github.com/muhammadammarakhtar/*`:**
   1. `muhammadammarakhtar/android_manifest` (`seventeen-qpr2`) -> `19262b2d6e8a`
   2. `muhammadammarakhtar/android_vendor_lineage` (`seventeen-qpr2`) -> `818d9830efaa` (`CP4A` release config + Linux 4.14 `native_app_zygote=DISABLED`, `native_framework_prototype=DISABLED` & 3 PCC `UID 30119` flags `DISABLED`)
