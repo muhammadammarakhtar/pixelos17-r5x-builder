@@ -19,11 +19,22 @@ sudo loginctl enable-linger "$(whoami)" 2>/dev/null || true
 sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 echo "kernel.apparmor_restrict_unprivileged_userns=0" | sudo tee /etc/sysctl.d/99-aosp-nsjail.conf >/dev/null
 
-# Tune Linux VM memory writeback, VFS cache pressure & CPU governor for maximum multi-core Siso/Clang throughput
-sudo sysctl -w vm.dirty_ratio=40 vm.dirty_background_ratio=10 vm.swappiness=10 vm.vfs_cache_pressure=50 >/dev/null 2>&1 || true
+# Tune Linux VM memory writeback, THP, scheduler, block I/O & CPU governor for 100% maximum multi-core Siso/Clang/R8 throughput
+sudo sysctl -w vm.dirty_ratio=50 vm.dirty_background_ratio=15 vm.dirty_expire_centisecs=6000 vm.dirty_writeback_centisecs=1500 vm.swappiness=5 vm.vfs_cache_pressure=40 kernel.sched_autogroup_enabled=0 >/dev/null 2>&1 || true
 for gov in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
   [ -f "$gov" ] && echo performance | sudo tee "$gov" >/dev/null 2>&1 || true
 done
+for q in /sys/block/sd*/queue /sys/block/nvme*/queue; do
+  if [ -d "$q" ]; then
+    [ -f "$q/read_ahead_kb" ] && echo 4096 | sudo tee "$q/read_ahead_kb" >/dev/null 2>&1 || true
+    [ -f "$q/nr_requests" ] && echo 1024 | sudo tee "$q/nr_requests" >/dev/null 2>&1 || true
+    [ -f "$q/rq_affinity" ] && echo 2 | sudo tee "$q/rq_affinity" >/dev/null 2>&1 || true
+    [ -f "$q/rotational" ] && echo 0 | sudo tee "$q/rotational" >/dev/null 2>&1 || true
+  fi
+done
+if [ -f /sys/kernel/mm/transparent_hugepage/enabled ]; then
+  echo always | sudo tee /sys/kernel/mm/transparent_hugepage/enabled >/dev/null 2>&1 || true
+fi
 
 # Background INR Credit Safety Watchdog (checks every 60 seconds)
 watchdog_loop() {
@@ -337,8 +348,17 @@ run_m_with_zero_quota_heal ${R5X_EARLY_MODS} || exit 1
 echo "[EARLY DEVICE HAL COMPILE GATE PASSED] All r5x & SM8150 C/C++ HALs built cleanly against active Clang toolchain!"
 
 echo "--- Building PixelOS 17 QPR2 Recovery, vbmeta, AIDL V4 Fingerprint HAL & Signed OTA ZIP (Single Unified Pass) ---"
-(sleep 30 && sudo renice -n -10 -p $(pgrep -f 'siso|ninja|soong_build' | tr '\n' ' ') >/dev/null 2>&1 || true) &
+(while pgrep -f '05_gcp_autonomous_master_build\.sh' >/dev/null 2>&1; do
+  sleep 25
+  BPIDS=$(pgrep -f 'siso|ninja|soong|clang|ld\.lld|javac|java|r8|d8|aapt2|metalava|rustc|mke2fs|lz4|zip' | tr '\n' ' ' || true)
+  if [ -n "${BPIDS}" ]; then
+    sudo renice -n -20 -p ${BPIDS} >/dev/null 2>&1 || true
+    sudo ionice -c 2 -n 0 -p ${BPIDS} >/dev/null 2>&1 || true
+  fi
+done) &
+BOOST_PID=$!
 run_m_with_zero_quota_heal recoveryimage vbmetaimage pixelos signapk || exit 1
+kill "${BOOST_PID}" 2>/dev/null || true
 
 echo "=============================================================================="
 echo "[STAGE 6/6] Packaging Signed ADB-Sideloadable Recovery ZIP + Checksums..."
