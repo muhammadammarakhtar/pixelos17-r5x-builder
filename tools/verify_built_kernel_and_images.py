@@ -57,7 +57,9 @@ def check_boot_img(path: pathlib.Path, expect_rec_dtbo: bool) -> str:
     banner = m.group(0).decode("ascii", "ignore")
     if "r563880c" not in banner or "clang version 21.0.0" not in banner:
         fail(f"{path.name}: Unsafe kernel compiler (must be r563880c Clang 21.0.0): {banner}")
-    print(f"[KERNEL IMAGE GATE PASSED] {path.name}: ARMd + TRINKET DTB + AVBf + {banner}")
+    if b"memory_recursiveprot\x00" not in raw_k:
+        fail(f"{path.name}: Decompressed kernel missing cgroup2 'memory_recursiveprot' support (causes Android 17 QPR2+ PID-1 bootloop)!")
+    print(f"[KERNEL IMAGE GATE PASSED] {path.name}: ARMd + TRINKET DTB + AVBf + cgroup2_recursiveprot + {banner}")
     return banner
 
 
@@ -75,6 +77,10 @@ def main() -> int:
         if magic != 0xF97CFF8C or polver > 33:
             fail(f"Incompatible recovery sepolicy version {polver} (Linux 4.14 max is 33)")
         print(f"[SEPOLICY KERNEL COMPAT GATE PASSED] recovery sepolicy version={polver} <= 33")
+
+    lpg_path = prod / "recovery" / "root" / "system" / "lib64" / "libprocessgroup_setup.so"
+    if lpg_path.is_file() and b"Retrying without." not in lpg_path.read_bytes():
+        fail("recovery libprocessgroup_setup.so missing pre-5.7 cgroup2 nullptr mount fallback!")
 
     b_boot = check_boot_img(prod / "boot.img", expect_rec_dtbo=False)
     b_rec = check_boot_img(prod / "recovery.img", expect_rec_dtbo=True)

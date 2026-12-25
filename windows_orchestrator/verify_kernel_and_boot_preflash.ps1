@@ -118,19 +118,44 @@ function Verify-BootOrRecoveryStream([System.IO.Stream]$imgStream, [string]$labe
     if ($banner -notmatch "SMP PREEMPT") {
         Fail-Gate "${label}: Kernel banner missing SMP PREEMPT!"
     }
+    if ($kAscii -notmatch "memory_recursiveprot") {
+        Fail-Gate "${label}: Decompressed ARM64 kernel is MISSING cgroup2 'memory_recursiveprot' support (causes Android 17 QPR2+ T+2.2s init bootloop)!"
+    }
 
-    # Verify ramdisk GZIP header
+    # Verify ramdisk GZIP header (and for recovery.img, verify libprocessgroup_setup.so cgroup2 fallback inside CPIO!)
     $kPad = ([int]([Math]::Ceiling($ksize / 4096.0) * 4096)) - $ksize
     if ($kPad -gt 0) {
         $padBuf = New-Object byte[] $kPad
         [void]$imgStream.Read($padBuf, 0, $kPad)
     }
-    $rdHdr = New-Object byte[] 16
-    [void]$imgStream.Read($rdHdr, 0, 16)
-    if ($rdHdr[0] -ne 0x1F -or $rdHdr[1] -ne 0x8B) {
-        Fail-Gate "${label}: Ramdisk does not have valid GZIP magic!"
+    if ($expectRecoveryDtbo) {
+        $rdBuf = New-Object byte[] $rsize
+        $rOff = 0
+        while ($rOff -lt $rsize) {
+            $rn = $imgStream.Read($rdBuf, $rOff, ($rsize - $rOff))
+            if ($rn -le 0) { Fail-Gate "${label}: Unexpected EOF reading recovery ramdisk" }
+            $rOff += $rn
+        }
+        if ($rdBuf[0] -ne 0x1F -or $rdBuf[1] -ne 0x8B) {
+            Fail-Gate "${label}: Ramdisk does not have valid GZIP magic!"
+        }
+        $rms = New-Object System.IO.MemoryStream(,$rdBuf)
+        $rgz = New-Object System.IO.Compression.GZipStream($rms, [System.IO.Compression.CompressionMode]::Decompress)
+        $rcpioMs = New-Object System.IO.MemoryStream
+        while (($rn2 = $rgz.Read($chunk, 0, $chunk.Length)) -gt 0) { $rcpioMs.Write($chunk, 0, $rn2) }
+        $cpioTxt = [System.Text.Encoding]::ASCII.GetString($rcpioMs.ToArray())
+        $rcpioMs.Dispose(); $rgz.Dispose(); $rms.Dispose()
+        if ($cpioTxt -notmatch "Mounting memcg with memory_recursiveprot failed\. Retrying without\.") {
+            Fail-Gate "${label}: Recovery ramdisk libprocessgroup_setup.so is MISSING pre-5.7 cgroup2 mount fallback!"
+        }
+    } else {
+        $rdHdr = New-Object byte[] 16
+        [void]$imgStream.Read($rdHdr, 0, 16)
+        if ($rdHdr[0] -ne 0x1F -or $rdHdr[1] -ne 0x8B) {
+            Fail-Gate "${label}: Ramdisk does not have valid GZIP magic!"
+        }
     }
-    Write-Host "  [PASS] ${label}: ARM64 magic=ARMd, raw=$([Math]::Round($rawK.Length/1MB,2))MB, DTB=$fdtCount, Compiler=r563880c (Clang 21.0.0)" -ForegroundColor Green
+    Write-Host "  [PASS] ${label}: ARM64=ARMd, raw=$([Math]::Round($rawK.Length/1MB,2))MB, DTB=$fdtCount, Clang=r563880c, cgroup2=memory_recursiveprot+fallback!" -ForegroundColor Green
     return $banner
 }
 

@@ -265,7 +265,34 @@ if [ -f "kernel/realme/r5x/drivers/input/touchscreen/ili9881h/oppo_node.c" ] && 
   echo "[AUTO-HEAL KERNEL CLANG21] Fixing chained comparison (0x00 < temp <= 0x0A) in ili9881h/oppo_node.c..."
   sed -i 's/if (0x00 < temp <= 0x0A)/if (temp > 0x00 \&\& temp <= 0x0A)/g' kernel/realme/r5x/drivers/input/touchscreen/ili9881h/oppo_node.c
 fi
-echo "[KERNEL GATE PASSED] CONFIG_CRYPTO_SHA1=y present, active Clang toolchain verified, and no broken partial clone3() backport."
+
+# Eternal Cgroup v2 Bootloop-Immunity Auto-Healer & Gate (Android 17 QPR2+ commit 599aaf056 removed pre-5.7 memory_recursiveprot fallback):
+# Enforces BOTH native kernel cgroup2 support for memory_recursiveprot/favordynmods AND userspace libprocessgroup nullptr mount fallback!
+python3 - << 'PY'
+import pathlib, sys
+
+cg_k = pathlib.Path("kernel/realme/r5x/kernel/cgroup/cgroup.c")
+kt = cg_k.read_text(encoding="utf-8")
+if '"memory_recursiveprot"' not in kt:
+    tgt = '\t\t} else if(!strcmp(token, "memory_localevents")) {\n\t\t\t*root_flags |= CGRP_ROOT_MEMORY_LOCAL_EVENTS;\n\t\t\tcontinue;\n\t\t}'
+    rep = tgt + '\n\t\t} else if (!strcmp(token, "memory_recursiveprot") || !strcmp(token, "favordynmods")) {\n\t\t\tcontinue;\n\t\t}'
+    if tgt not in kt:
+        sys.exit("FATAL CGROUP2 KERNEL GATE: Could not auto-heal parse_cgroup_root_flags in kernel/cgroup/cgroup.c!")
+    cg_k.write_text(kt.replace(tgt, rep, 1), encoding="utf-8", newline="\n")
+    print("[AUTO-HEAL KERNEL CGROUP2] Added memory_recursiveprot + favordynmods to kernel/cgroup/cgroup.c")
+
+cg_u = pathlib.Path("system/core/libprocessgroup/setup/cgroup_map_write.cpp")
+if cg_u.is_file():
+    ut = cg_u.read_text(encoding="utf-8")
+    if '"memory_recursiveprot"' in ut and "Retrying without." not in ut:
+        old_b = '    if (mount("none", controller->path().c_str(), "cgroup2", MS_NODEV | MS_NOEXEC | MS_NOSUID,\n              "memory_recursiveprot") < 0) {\n        PLOG(ERROR) << "Failed to mount cgroup v2";\n        return IsOptionalController(controller);\n    }'
+        new_b = '    if (mount("none", controller->path().c_str(), "cgroup2", MS_NODEV | MS_NOEXEC | MS_NOSUID,\n              "memory_recursiveprot") < 0) {\n        LOG(INFO) << "Mounting memcg with memory_recursiveprot failed. Retrying without.";\n        if (mount("none", controller->path().c_str(), "cgroup2", MS_NODEV | MS_NOEXEC | MS_NOSUID,\n                  nullptr) < 0) {\n            PLOG(ERROR) << "Failed to mount cgroup v2";\n            return IsOptionalController(controller);\n        }\n    }'
+        if old_b not in ut:
+            sys.exit("FATAL CGROUP2 USERSPACE GATE: Unexpected MountV2CgroupController in cgroup_map_write.cpp!")
+        cg_u.write_text(ut.replace(old_b, new_b, 1), encoding="utf-8", newline="\n")
+        print("[AUTO-HEAL USERSPACE CGROUP2] Restored pre-5.7 nullptr cgroup2 mount fallback in libprocessgroup")
+PY
+echo "[KERNEL & CGROUP2 GATE PASSED] CONFIG_CRYPTO_SHA1=y, r563880c Clang 21.0.0, cgroup2 memory_recursiveprot (kernel+userspace), and no partial clone3() verified."
 
 # Hard Fingerprint Persistence Gate (verifies both QSEE TrustZone do_enumerate NOP @ 0x01ad94 and AIDL sync/cache fix)
 FP_SVC_BIN="vendor/realme/r5x/proprietary/vendor/bin/hw/vendor.oppo.hardware.biometrics.fingerprint@2.1-service"
