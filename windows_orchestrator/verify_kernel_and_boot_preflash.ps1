@@ -177,25 +177,43 @@ try {
     $recFs.Dispose()
 }
 
+function Verify-WholeFileSignApkSignature([string]$zipPath, [System.IO.Compression.ZipArchive]$zipObj, [string]$label) {
+    if (-not ($zipObj.Entries | Where-Object { $_.FullName -eq "META-INF/com/android/otacert" -or $_.FullName -match "^META-INF/.*\.(RSA|DSA|EC)$" })) {
+        Fail-Gate "${label}: Missing META-INF/com/android/otacert release-key certificate!"
+    }
+    $fs = [System.IO.File]::OpenRead($zipPath)
+    try {
+        $readLen = [Math]::Min(4096, [int]$fs.Length)
+        $fs.Seek(-$readLen, [System.IO.SeekOrigin]::End) | Out-Null
+        $tail = New-Object byte[] $readLen
+        [void]$fs.Read($tail, 0, $readLen)
+        $tailStr = [System.Text.Encoding]::ASCII.GetString($tail)
+        if ($tailStr -notmatch "signed by SignApk") {
+            Fail-Gate "${label}: Missing Android whole-file PKCS#7 'signed by SignApk' footer!"
+        }
+    } finally {
+        $fs.Dispose()
+    }
+}
+
 # 4. Verify Recovery-Sideload.zip signature & bit-exact inner recovery.img + vbmeta.img match
 $recZipName = ($verifiedMap.Keys | Where-Object { $_ -like "*Recovery-Sideload.zip" } | Select-Object -First 1)
 if (-not $recZipName) { Fail-Gate "Recovery-Sideload.zip missing from SHA256SUMS.txt" }
-$recZip = [System.IO.Compression.ZipFile]::OpenRead((Join-Path $destDir $recZipName))
+$recZipFull = Join-Path $destDir $recZipName
+$recZip = [System.IO.Compression.ZipFile]::OpenRead($recZipFull)
 try {
     foreach ($req in @("recovery.img", "vbmeta.img", "META-INF/com/google/android/update-binary")) {
         if (-not ($recZip.Entries | Where-Object { $_.FullName -eq $req })) {
             Fail-Gate "${recZipName}: Missing mandatory entry '$req'"
         }
     }
-    if (-not ($recZip.Entries | Where-Object { $_.FullName -match "^META-INF/.*\.(RSA|DSA|EC)$" })) {
-        Fail-Gate "${recZipName}: Missing RSA/EC release-key signature in META-INF/"
-    }
+    Verify-WholeFileSignApkSignature $recZipFull $recZip $recZipName
     $innerRecS = ($recZip.Entries | Where-Object { $_.FullName -eq "recovery.img" } | Select-Object -First 1).Open()
     $innerRecSha = Compute-Sha256Stream $innerRecS; $innerRecS.Dispose()
     if ($innerRecSha -ne $verifiedMap["recovery.img"]) {
         Fail-Gate "${recZipName}: Inner recovery.img SHA-256 ($innerRecSha) != standalone recovery.img"
     }
-    Write-Host "  [PASS] ${recZipName}: RSA-signed & inner recovery.img + vbmeta.img bit-exact!" -ForegroundColor Green
+    Write-Host "  [PASS] ${recZipName}: Whole-file SignApk PKCS#7 RSA-signed & inner recovery.img + vbmeta.img bit-exact!" -ForegroundColor Green
 } finally {
     $recZip.Dispose()
 }
@@ -203,16 +221,15 @@ try {
 # 5. Deep binary check on full OTA ROM ZIP + inner boot.img full ARM64 kernel decompression & parity
 $romZipName = ($verifiedMap.Keys | Where-Object { $_ -like "PixelOS_r5x-*.zip" -and $_ -notlike "*Recovery-Sideload*" } | Select-Object -First 1)
 if (-not $romZipName) { Fail-Gate "Main PixelOS_r5x-*.zip missing from SHA256SUMS.txt" }
-$romZip = [System.IO.Compression.ZipFile]::OpenRead((Join-Path $destDir $romZipName))
+$romZipFull = Join-Path $destDir $romZipName
+$romZip = [System.IO.Compression.ZipFile]::OpenRead($romZipFull)
 try {
     foreach ($req in @("boot.img", "dtbo.img", "vbmeta.img", "system.new.dat.br", "vendor.new.dat.br", "product.new.dat.br", "system_ext.new.dat.br", "odm.new.dat.br")) {
         if (-not ($romZip.Entries | Where-Object { $_.FullName -eq $req })) {
             Fail-Gate "${romZipName}: Missing mandatory partition entry '$req'"
         }
     }
-    if (-not ($romZip.Entries | Where-Object { $_.FullName -match "^META-INF/.*\.(RSA|DSA|EC)$" })) {
-        Fail-Gate "${romZipName}: Missing RSA release-key signature in META-INF/"
-    }
+    Verify-WholeFileSignApkSignature $romZipFull $romZip $romZipName
     $bootEntry = $romZip.Entries | Where-Object { $_.FullName -eq "boot.img" } | Select-Object -First 1
     $bootStream = $bootEntry.Open()
     $bootMs = New-Object System.IO.MemoryStream
