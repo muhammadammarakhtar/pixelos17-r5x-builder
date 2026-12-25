@@ -364,7 +364,7 @@ echo "==========================================================================
 echo "[STAGE 6/6] Packaging Signed ADB-Sideloadable Recovery ZIP + Checksums..."
 echo "=============================================================================="
 PRODUCT_OUT="${WORK_DIR}/out/target/product/r5x"
-ROM_ZIP=$(ls -tr "${PRODUCT_OUT}"/PixelOS_r5x-17.0-*.zip | grep -v "Recovery-Sideload" | tail -n 1)
+ROM_ZIP=$(ls -tr "${PRODUCT_OUT}"/PixelOS_r5x-*.zip | grep -v "Recovery-Sideload" | tail -n 1)
 REC_SIDELOAD_ZIP="${PRODUCT_OUT}/PixelOS_r5x-17.0-Recovery-Sideload.zip"
 
 STAGE_REC="${TMPDIR}/rec_zip_stage"

@@ -435,12 +435,12 @@ foreach ($line in $sumLines) {
 # STRICT USER RULE: Keep 100% of cloud progress saved (STOP VM -> INR 0/hr compute cost; do NOT delete VM/disks yet!) until user successfully flashes via adb sideload!
 Stop-PreserveFinishedBuild $activeZone
 
-$newRom = ($sumLines | ForEach-Object { ($_ -split "\s+", 2)[1].Trim() } | Where-Object { $_ -like "PixelOS_r5x-17.0-*.zip" -and $_ -notlike "*Recovery-Sideload*" } | Select-Object -First 1)
+$newRom = ($sumLines | ForEach-Object { ($_ -split "\s+", 2)[1].Trim() } | Where-Object { $_ -like "PixelOS_r5x-*.zip" -and $_ -notlike "*Recovery-Sideload*" } | Select-Object -First 1)
 foreach ($batName in @("FLASH_FIXED_PIXELOS17.bat", "UPGRADE_KEEP_DATA_PIXELOS17.bat")) {
     $batPath = Join-Path $destDir $batName
     if ($newRom -and (Test-Path $batPath)) {
         $bat = Get-Content $batPath -Raw
-        $bat = [regex]::Replace($bat, 'PixelOS_r5x-17\.0-\d{8}-\d{4}\.zip', $newRom)
+        $bat = [regex]::Replace($bat, 'PixelOS_r5x-\d+\.\d+-\d{8}-\d{4}\.zip', $newRom)
         Set-Content -Path $batPath -Value $bat -Encoding Ascii
         Log "[FlashScript] Updated $batName to $newRom"
     }
