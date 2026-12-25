@@ -233,6 +233,12 @@ if [ -d "${WORK_DIR}/out/soong/.intermediates/vendor/lineage/build/soong/generat
   echo "[AUTO-HEAL KERNEL HEADERS] Removing incomplete generated_kernel_includes cache (missing gen/usr/include)..."
   rm -rf "${WORK_DIR}/out/soong/.intermediates/vendor/lineage/build/soong/generated_kernel_includes"
 fi
+# Self-Heal Gate: LLVM 21+ (-Wparentheses) rejects Oppo's legacy Python-style chained comparison in ili9881h touchscreen driver
+if [ -f "kernel/realme/r5x/drivers/input/touchscreen/ili9881h/oppo_node.c" ] && \
+   grep -q '0x00 < temp <= 0x0A' kernel/realme/r5x/drivers/input/touchscreen/ili9881h/oppo_node.c; then
+  echo "[AUTO-HEAL KERNEL CLANG21] Fixing chained comparison (0x00 < temp <= 0x0A) in ili9881h/oppo_node.c..."
+  sed -i 's/if (0x00 < temp <= 0x0A)/if (temp > 0x00 \&\& temp <= 0x0A)/g' kernel/realme/r5x/drivers/input/touchscreen/ili9881h/oppo_node.c
+fi
 echo "[KERNEL GATE PASSED] CONFIG_CRYPTO_SHA1=y present, active Clang toolchain verified, and no broken partial clone3() backport."
 
 # Hard Fingerprint Persistence Gate (verifies both QSEE TrustZone do_enumerate NOP @ 0x01ad94 and AIDL sync/cache fix)
