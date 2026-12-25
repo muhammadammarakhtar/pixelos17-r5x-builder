@@ -249,6 +249,16 @@ foreach ($line in $sumLines) {
     }
 }
 
+Log "[SecurityGate] Running 10-Layer Full Kernel, DTB, AVB & Ramdisk Cgroup2 Pre-Flash Security Gate..."
+$preGate = Join-Path $destDir "verify_kernel_and_boot_preflash.ps1"
+if (Test-Path $preGate) {
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $preGate $destDir 2>&1 | ForEach-Object { Log "  $_" }
+    if ($LASTEXITCODE -ne 0) {
+        Log "[FATAL] 10-Layer Kernel Pre-Flash Gate failed! Blocking flash!"
+        exit 6
+    }
+}
+
 # STRICT USER RULE: Keep 100% of cloud progress saved (STOP VM -> INR 0/hr compute cost; do NOT delete VM/disks yet!) until user successfully flashes via adb sideload!
 Stop-PreserveFinishedBuild $activeZone
 
