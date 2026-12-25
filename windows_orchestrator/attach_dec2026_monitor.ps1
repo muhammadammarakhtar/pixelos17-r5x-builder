@@ -67,7 +67,21 @@ function Safe-Teardown($zone) {
 
 function Download-VerifiedFile($remoteIp, $zone, $remotePath, $localPath, $expectedSha, $remoteMB) {
     $fileName = [System.IO.Path]::GetFileName($localPath)
-    if (Test-Path $localPath) {
+    $expCleanPre = if ($expectedSha) { ([string]$expectedSha).Trim().ToLower() } else { "" }
+    if ((Test-Path $localPath) -and $expCleanPre) {
+        try {
+            $shaPre = [System.Security.Cryptography.SHA256]::Create()
+            $fsPre = [System.IO.File]::OpenRead($localPath)
+            try {
+                $preHex = ([BitConverter]::ToString($shaPre.ComputeHash($fsPre)) -replace "-", "").ToLower()
+            } finally {
+                $fsPre.Dispose(); $shaPre.Dispose()
+            }
+            if ($preHex -eq $expCleanPre) {
+                Log "[Verify] Already present & 100% SHA-256 MATCH: $fileName = $preHex"
+                return $true
+            }
+        } catch {}
         Move-Item -Force $localPath "$localPath.prev_bak" -ErrorAction SilentlyContinue
     }
     for ($attempt = 1; $attempt -le 6; $attempt++) {

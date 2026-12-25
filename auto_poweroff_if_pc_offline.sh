@@ -22,7 +22,7 @@ done
 while ! grep -q 'BUILD_COMPLETE_MARKER_SUCCESS' "$HOME/pixelos17_build.log" 2>/dev/null; do
   if ! tmux has-session -t pos17 2>/dev/null && ! grep -q 'BUILD_COMPLETE_MARKER_SUCCESS' "$HOME/pixelos17_build.log" 2>/dev/null; then
     sleep 600
-    if ! tmux has-session -t pos17 2>/dev/null && ! grep -q 'BUILD_COMPLETE_MARKER_SUCCESS' "$HOME/pixelos17_build.log" 2>/dev/null && ! pgrep -fa 'scp' >/dev/null 2>&1; then
+    if ! tmux has-session -t pos17 2>/dev/null && ! grep -q 'BUILD_COMPLETE_MARKER_SUCCESS' "$HOME/pixelos17_build.log" 2>/dev/null && ! pgrep -fa 'scp|sftp-server' >/dev/null 2>&1; then
       echo "[AutoGuard $(date -u)] Session pos17 remained ended for 10m while PC offline; powering off VM to save credits & preserve disk." >> "$HOME/pixelos17_build.log"
       sudo shutdown -h now
       exit 0
@@ -33,11 +33,11 @@ done
 
 # Build is 100% complete! Give PC watcher 10 minutes to initiate SCP if PC is online.
 sleep 600
-while pgrep -fa 'scp' >/dev/null 2>&1; do
+while pgrep -fa 'scp|sftp-server' >/dev/null 2>&1; do
   sleep 30
 done
 sleep 60
-if ! pgrep -fa 'scp' >/dev/null 2>&1; then
+if ! pgrep -fa 'scp|sftp-server' >/dev/null 2>&1; then
   echo "[AutoGuard $(date -u)] Build 100% complete & PC offline/shut down; powering off VM (STOPPED = 0 compute cost) with signed ROM preserved on disk." >> "$HOME/pixelos17_build.log"
   sudo shutdown -h now
 fi
