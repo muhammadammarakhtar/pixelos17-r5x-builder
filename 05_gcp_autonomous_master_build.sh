@@ -248,9 +248,12 @@ if ! grep -q 'mSyncedTemplates' device/realme/r5x/aidl/fingerprint/OppoDevice.cp
 fi
 echo "[FINGERPRINT GATE PASSED] Vendor FPC service @ 0x01ad94 == 0xd503201f (TrustZone do_enumerate enabled) and AIDL sync/cache verified."
 
-# Autonomous Self-Healing Vendor Android.bp Gate (catches & heals any newly removed QSSI/HIDL interfaces in future QPR / Android upgrades before Soong runs!)
+# Autonomous Self-Healing Vendor Android.bp & C++23/C++26 Modularized Header Gates (0-quota pre-flight healers!)
 if [ -f "$HOME/auto_heal_vendor_bp.py" ]; then
   python3 "$HOME/auto_heal_vendor_bp.py" "${WORK_DIR}"
+fi
+if [ -f "$HOME/auto_heal_cpp_headers.py" ]; then
+  python3 "$HOME/auto_heal_cpp_headers.py" "${WORK_DIR}"
 fi
 
 KEYS_DIR="vendor/lineage-priv/keys"
@@ -296,13 +299,40 @@ if [ -f "out/target/product/r5x/all_modules.txt" ]; then
 else
   R5X_EARLY_MODS="android.hardware.biometrics.fingerprint-service.r5x libgps.utils libdrmutils libgrallocutils hwcomposer.qcom gralloc.qcom"
 fi
+# Zero-quota in-VM auto-heal wrapper: if Clang/Soong hits a known C++23/26 header or vendor_bp migration error, heal & retry automatically inside the VM without burning a single agent turn!
+run_m_with_zero_quota_heal() {
+  if m -j"$(nproc --all)" "$@"; then
+    return 0
+  fi
+  echo "[ZERO-QUOTA AUTO-HEAL] Build step failed; attempting in-VM autonomous self-heal before waking agent..."
+  HEALED_ANY=0
+  if [ -f "$HOME/auto_heal_cpp_headers.py" ] && [ -f "${WORK_DIR}/out/siso_output" ]; then
+    if python3 "$HOME/auto_heal_cpp_headers.py" "${WORK_DIR}" --from-siso "${WORK_DIR}/out/siso_output"; then
+      HEALED_ANY=1
+    fi
+  fi
+  if [ -f "$HOME/auto_heal_vendor_bp.py" ]; then
+    BP_OUT=$(python3 "$HOME/auto_heal_vendor_bp.py" "${WORK_DIR}" || true)
+    echo "${BP_OUT}"
+    if echo "${BP_OUT}" | grep -q "Auto-healed [1-9]"; then
+      HEALED_ANY=1
+    fi
+  fi
+  if [ "${HEALED_ANY}" -eq 1 ]; then
+    echo "[ZERO-QUOTA AUTO-HEAL] Applied in-VM fix! Retrying build step automatically..."
+    m -j"$(nproc --all)" "$@"
+    return $?
+  fi
+  return 1
+}
+
 # shellcheck disable=SC2086
-m -j"$(nproc --all)" ${R5X_EARLY_MODS} || exit 1
+run_m_with_zero_quota_heal ${R5X_EARLY_MODS} || exit 1
 echo "[EARLY DEVICE HAL COMPILE GATE PASSED] All r5x & SM8150 C/C++ HALs built cleanly against active Clang toolchain!"
 
 echo "--- Building PixelOS 17 QPR2 Recovery, vbmeta, AIDL V4 Fingerprint HAL & Signed OTA ZIP (Single Unified Pass) ---"
 (sleep 30 && sudo renice -n -10 -p $(pgrep -f 'siso|ninja|soong_build' | tr '\n' ' ') >/dev/null 2>&1 || true) &
-m -j"$(nproc --all)" recoveryimage vbmetaimage pixelos signapk || exit 1
+run_m_with_zero_quota_heal recoveryimage vbmetaimage pixelos signapk || exit 1
 
 echo "=============================================================================="
 echo "[STAGE 6/6] Packaging Signed ADB-Sideloadable Recovery ZIP + Checksums..."

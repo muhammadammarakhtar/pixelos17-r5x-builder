@@ -332,10 +332,14 @@ Log "[Self-Test PASSED] End-to-end download + SHA-256 verification confirmed 100
 Log "Uploading private RSA release-keys, build script & 1s live telemetry dashboard..."
 $guardSh = "C:\Users\MUHAMMAD_AMMAR\.gemini\antigravity\scratch\pixelos17-r5x-builder\auto_poweroff_if_pc_offline.sh"
 $healPy = "C:\Users\MUHAMMAD_AMMAR\.gemini\antigravity\scratch\pixelos17-r5x-builder\tools\auto_heal_vendor_bp.py"
+$healCppPy = "C:\Users\MUHAMMAD_AMMAR\.gemini\antigravity\scratch\pixelos17-r5x-builder\tools\auto_heal_cpp_headers.py"
 & scp.exe @sshOpts $signingTar "ammar_gcp_pixelos@${ip}:~/private_signing_keys_DO_NOT_SHARE.tar.gz"
 & scp.exe @sshOpts $buildSh "ammar_gcp_pixelos@${ip}:~/05_gcp_autonomous_master_build.sh"
 if (Test-Path $healPy) {
     & scp.exe @sshOpts $healPy "ammar_gcp_pixelos@${ip}:~/auto_heal_vendor_bp.py"
+}
+if (Test-Path $healCppPy) {
+    & scp.exe @sshOpts $healCppPy "ammar_gcp_pixelos@${ip}:~/auto_heal_cpp_headers.py"
 }
 if (Test-Path $guardSh) {
     & scp.exe @sshOpts $guardSh "ammar_gcp_pixelos@${ip}:~/auto_poweroff_if_pc_offline.sh"
