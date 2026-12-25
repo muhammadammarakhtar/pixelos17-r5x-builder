@@ -290,11 +290,11 @@ breakfast r5x userdebug || exit 1
 set -u
 
 echo "--- [Early Gate] Pre-Compiling All r5x Device & SM8150 CAF C/C++ HALs (Fingerprint, GPS, Display, Gralloc, Audio, Media, Health, Power) First ---"
-ALL_CAND_HALS="android.hardware.biometrics.fingerprint-service.r5x android.hardware.gnss@2.1-impl-qti android.hardware.gnss@2.1-service-qti android.hardware.graphics.mapper@3.0-impl-qti-display android.hardware.graphics.mapper@4.0-impl-qti-display android.hardware.health-service.r5x android.hardware.health-service.r5x_recovery audio.primary.qcom audioadsprpcd gralloc.qcom hwcomposer.qcom libOmxCore libOmxVdec libOmxVenc liba2dpoffload libbatching libbatterylistener libc2dcolorconvert libcameraservice_extension.r5x libcomprcapture libdisplaydebug libdrmutils libexthwplugin libgeofencing libgnss libgps.utils libgpu_tonemapper libgralloccore libgrallocutils libhfp libinit_r5x libloc_core liblocation_api liblocbatterylistener libperfmgr-ext-r5x libplatformconfig libqcompostprocbundle libqcomvisualizer libqcomvoiceprocessing libqdutils libqservice libsdmcore libsdmutils libsndmonitor libspkrprot libstagefrighthw libvolumelistener vendor.qti.hardware.display.allocator-service"
-if [ -f "out/target/product/r5x/module-info.json" ]; then
-  R5X_EARLY_MODS=$(python3 -c "import json,pathlib; mi=json.loads(pathlib.Path('out/target/product/r5x/module-info.json').read_text()); print(' '.join(c for c in '${ALL_CAND_HALS}'.split() if c in mi))")
+ALL_CAND_HALS="android.hardware.biometrics.fingerprint-service.r5x android.hardware.gnss@2.1-impl-qti android.hardware.gnss@2.1-service-qti android.hardware.graphics.mapper@3.0-impl-qti-display android.hardware.graphics.mapper@4.0-impl-qti-display android.hardware.health-service.r5x android.hardware.health-service.r5x_recovery audio.primary.trinket audio.primary.qcom audioadsprpcd gralloc.qcom gralloc.trinket hwcomposer.qcom hwcomposer.trinket libOmxCore libOmxVdec libOmxVenc liba2dpoffload libbatching libbatterylistener libc2dcolorconvert libcameraservice_extension.r5x libcomprcapture libdisplaydebug libdrmutils libexthwplugin libgeofencing libgnss libgps.utils libgpu_tonemapper libgralloccore libgrallocutils libhfp libinit_r5x libloc_core liblocation_api liblocbatterylistener libperfmgr-ext-r5x libplatformconfig libqcompostprocbundle libqcomvisualizer libqcomvoiceprocessing libqdutils libqservice libsdmcore libsdmutils libsndmonitor libspkrprot libstagefrighthw libvolumelistener vendor.qti.hardware.display.allocator-service"
+if [ -f "out/target/product/r5x/all_modules.txt" ]; then
+  R5X_EARLY_MODS=$(python3 -c "import pathlib; am=set(pathlib.Path('out/target/product/r5x/all_modules.txt').read_text().splitlines()); print(' '.join(c for c in '${ALL_CAND_HALS}'.split() if c in am))")
 else
-  R5X_EARLY_MODS="android.hardware.biometrics.fingerprint-service.r5x libgps.utils libdrmutils libgrallocutils audio.primary.qcom hwcomposer.qcom gralloc.qcom"
+  R5X_EARLY_MODS="android.hardware.biometrics.fingerprint-service.r5x libgps.utils libdrmutils libgrallocutils hwcomposer.qcom gralloc.qcom"
 fi
 # shellcheck disable=SC2086
 m -j"$(nproc --all)" ${R5X_EARLY_MODS} || exit 1
