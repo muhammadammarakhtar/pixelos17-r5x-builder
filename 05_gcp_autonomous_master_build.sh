@@ -233,12 +233,26 @@ if grep -q 'SYSCALL_DEFINE2(clone3' kernel/realme/r5x/kernel/fork.c && ! grep -q
   echo "FATAL KERNEL GATE: Partial clone3() backport without CLONE_INTO_CGROUP detected in kernel/fork.c (causes Android 17+ init/libprocessgroup EINVAL reboot-to-bootloader)!"
   exit 1
 fi
-# Self-Heal Gate: never allow a stale removed TARGET_KERNEL_CLANG_VERSION in BoardConfig.mk to break generated_kernel_includes or kernel build
-PINNED_KCLANG=$(grep -E '^[[:space:]]*TARGET_KERNEL_CLANG_VERSION[[:space:]]*:=' device/realme/r5x/BoardConfig.mk | awk -F':=' '{print $2}' | tr -d ' \r\n' || true)
-if [ -n "${PINNED_KCLANG}" ] && [ ! -d "prebuilts/clang/host/linux-x86/clang-${PINNED_KCLANG}" ]; then
-  echo "[AUTO-HEAL KERNEL CLANG] prebuilts/clang/host/linux-x86/clang-${PINNED_KCLANG} was removed upstream; falling back to LLVM_AOSP_PREBUILTS_VERSION!"
-  sed -i '/^[[:space:]]*TARGET_KERNEL_CLANG_VERSION[[:space:]]*:=/d' device/realme/r5x/BoardConfig.mk
+# Boot-Safe Kernel Clang Provisioner Gate:
+# Linux 4.14.357 on r5x/trinket REQUIRES Clang 21.0.0 (r563880c) to boot (Clang 22+ r584948/r596125 causes early bootloop; ref LineageOS b0829f1e).
+# Whenever newer Android QPR / major OS manifests omit clang-r563880c from prebuilts, automatically fetch official AOSP clang-r563880c from GoogleSource!
+if ! grep -q '^[[:space:]]*TARGET_KERNEL_CLANG_VERSION[[:space:]]*:=[[:space:]]*r563880c' device/realme/r5x/BoardConfig.mk; then
+  echo "FATAL KERNEL CLANG GATE: device/realme/r5x/BoardConfig.mk must pin TARGET_KERNEL_CLANG_VERSION := r563880c (Clang 22+ breaks r5x boot)!"
+  exit 1
 fi
+KCLANG_DIR="prebuilts/clang/host/linux-x86/clang-r563880c"
+if [ ! -x "${KCLANG_DIR}/bin/clang" ]; then
+  echo "[AUTO-PROVISION KERNEL CLANG] Fetching official AOSP clang-r563880c (Clang 21.0.0) from android.googlesource.com..."
+  mkdir -p "${KCLANG_DIR}"
+  curl -fSL --retry 5 --retry-delay 3 \
+    "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/tags/android-17.0.0_r1/clang-r563880c.tar.gz" \
+    | tar -xz -C "${KCLANG_DIR}"
+  if [ ! -x "${KCLANG_DIR}/bin/clang" ]; then
+    echo "FATAL KERNEL CLANG GATE: Failed to provision ${KCLANG_DIR}/bin/clang!"
+    exit 1
+  fi
+fi
+echo "[KERNEL CLANG VERIFIED] $("${KCLANG_DIR}/bin/clang" --version | head -n 1)"
 if [ -d "${WORK_DIR}/out/soong/.intermediates/vendor/lineage/build/soong/generated_kernel_includes" ] && \
    [ ! -d "${WORK_DIR}/out/soong/.intermediates/vendor/lineage/build/soong/generated_kernel_includes/gen/usr/include" ]; then
   echo "[AUTO-HEAL KERNEL HEADERS] Removing incomplete generated_kernel_includes cache (missing gen/usr/include)..."
@@ -361,9 +375,16 @@ run_m_with_zero_quota_heal recoveryimage vbmetaimage pixelos signapk || exit 1
 kill "${BOOST_PID}" 2>/dev/null || true
 
 echo "=============================================================================="
-echo "[STAGE 6/6] Packaging Signed ADB-Sideloadable Recovery ZIP + Checksums..."
+echo "[STAGE 6/6] Verifying Boot-Safe Kernel Toolchain & Packaging Recovery ZIP..."
 echo "=============================================================================="
 PRODUCT_OUT="${WORK_DIR}/out/target/product/r5x"
+VMLINUX_BANNER=$(strings "${PRODUCT_OUT}/obj/KERNEL_OBJ/vmlinux" | grep "^Linux version 4\." | head -n 1 || true)
+echo "Built Kernel Banner: ${VMLINUX_BANNER}"
+if ! echo "${VMLINUX_BANNER}" | grep -q "r563880c"; then
+  echo "FATAL KERNEL BOOTABILITY GATE: vmlinux was NOT compiled with clang-r563880c! Refusing to package non-bootable kernel!"
+  exit 1
+fi
+echo "[KERNEL BOOTABILITY BANNER GATE PASSED] vmlinux verified compiled with Clang 21.0.0 (r563880c)!"
 ROM_ZIP=$(ls -tr "${PRODUCT_OUT}"/PixelOS_r5x-*.zip | grep -v "Recovery-Sideload" | tail -n 1)
 REC_SIDELOAD_ZIP="${PRODUCT_OUT}/PixelOS_r5x-17.0-Recovery-Sideload.zip"
 
