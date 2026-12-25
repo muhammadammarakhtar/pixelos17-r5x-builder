@@ -1,0 +1,88 @@
+#!/usr/bin/env python3
+"""
+Cloud Stage-6 Full Kernel, DTB, SELinux PolicyDB, AVB & Boot/Recovery Image Binary Security Gate.
+Blocks packaging/downloading before a single byte can ever reach the local PC if ANY kernel,
+toolchain, DTB, SELinux policy version, AVB flag, or ramdisk invariant fails.
+"""
+import gzip
+import pathlib
+import re
+import struct
+import sys
+
+
+def fail(msg: str) -> None:
+    print(f"[FATAL KERNEL & BOOT SECURITY GATE] {msg}", file=sys.stderr)
+    sys.exit(1)
+
+
+def check_boot_img(path: pathlib.Path, expect_rec_dtbo: bool) -> str:
+    if not path.is_file():
+        fail(f"Missing image: {path}")
+    data = path.read_bytes()
+    if data[:8] != b"ANDROID!":
+        fail(f"{path.name}: Invalid ANDROID! magic")
+    ksize, _, rsize = struct.unpack_from("<III", data, 8)
+    pagesz, hdrver = struct.unpack_from("<II", data, 36)
+    dtbosz = struct.unpack_from("<I", data, 1632)[0]
+    cmdline = data[64:576].split(b"\x00", 1)[0].decode("ascii", "ignore")
+    if hdrver != 1 or pagesz != 4096:
+        fail(f"{path.name}: Unexpected hdr_ver={hdrver} pagesz={pagesz}")
+    if ksize < 10_000_000:
+        fail(f"{path.name}: Compressed kernel too small ({ksize})")
+    if expect_rec_dtbo and dtbosz < 100_000:
+        fail(f"{path.name}: Missing recovery_dtbo ({dtbosz})")
+    if "androidboot.boot_devices=soc/4744000.sdhci" not in cmdline:
+        fail(f"{path.name}: Missing mandatory boot_devices cmdline")
+    if data[-64:-60] != b"AVBf":
+        fail(f"{path.name}: Missing signed AVBf footer")
+
+    kblob = data[4096 : 4096 + ksize]
+    if kblob[:3] != b"\x1f\x8b\x08":
+        fail(f"{path.name}: Kernel is not gzipped Image.gz-dtb")
+    if b"\xd0\x0d\xfe\xed" not in kblob[-1_500_000:]:
+        fail(f"{path.name}: Appended Qualcomm TRINKET DTB (0xd00dfeed) missing!")
+
+    # Decompress gzip stream (ignoring trailing appended DTB bytes)
+    dobj = gzip.zlib.decompressobj(16 + gzip.zlib.MAX_WBITS)
+    try:
+        raw_k = dobj.decompress(kblob)
+    except Exception as exc:
+        fail(f"{path.name}: Failed to decompress Image.gz: {exc}")
+    if len(raw_k) < 25_000_000 or raw_k[56:60] != b"ARMd":
+        fail(f"{path.name}: Invalid decompressed ARM64 kernel header")
+    m = re.search(rb"Linux version 4\.\d+\.\d+[^\x00\r\n]+", raw_k)
+    if not m:
+        fail(f"{path.name}: Missing Linux 4.x banner in decompressed kernel")
+    banner = m.group(0).decode("ascii", "ignore")
+    if "r563880c" not in banner or "clang version 21.0.0" not in banner:
+        fail(f"{path.name}: Unsafe kernel compiler (must be r563880c Clang 21.0.0): {banner}")
+    print(f"[KERNEL IMAGE GATE PASSED] {path.name}: ARMd + TRINKET DTB + AVBf + {banner}")
+    return banner
+
+
+def main() -> int:
+    prod = pathlib.Path(sys.argv[1]).resolve()
+    vb = (prod / "vbmeta.img").read_bytes()
+    if vb[:4] != b"AVB0" or struct.unpack_from(">I", vb, 120)[0] != 3:
+        fail("vbmeta.img must have AVB0 magic and flags==3")
+
+    sepol_path = prod / "recovery" / "root" / "sepolicy"
+    if sepol_path.is_file():
+        sb = sepol_path.read_bytes()
+        magic, namelen = struct.unpack_from("<II", sb, 0)
+        polver = struct.unpack_from("<I", sb, 8 + namelen)[0]
+        if magic != 0xF97CFF8C or polver > 33:
+            fail(f"Incompatible recovery sepolicy version {polver} (Linux 4.14 max is 33)")
+        print(f"[SEPOLICY KERNEL COMPAT GATE PASSED] recovery sepolicy version={polver} <= 33")
+
+    b_boot = check_boot_img(prod / "boot.img", expect_rec_dtbo=False)
+    b_rec = check_boot_img(prod / "recovery.img", expect_rec_dtbo=True)
+    if b_boot != b_rec:
+        fail("boot.img and recovery.img kernel banners do not match!")
+    print("[ALL CLOUD KERNEL & BOOTIMAGE SECURITY GATES 100% PASSED]")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

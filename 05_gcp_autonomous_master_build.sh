@@ -385,6 +385,9 @@ if ! echo "${VMLINUX_BANNER}" | grep -q "r563880c"; then
   exit 1
 fi
 echo "[KERNEL BOOTABILITY BANNER GATE PASSED] vmlinux verified compiled with Clang 21.0.0 (r563880c)!"
+if [ -f "$HOME/verify_built_kernel_and_images.py" ]; then
+  python3 "$HOME/verify_built_kernel_and_images.py" "${PRODUCT_OUT}" || exit 1
+fi
 ROM_ZIP=$(ls -tr "${PRODUCT_OUT}"/PixelOS_r5x-*.zip | grep -v "Recovery-Sideload" | tail -n 1)
 REC_SIDELOAD_ZIP="${PRODUCT_OUT}/PixelOS_r5x-17.0-Recovery-Sideload.zip"
 

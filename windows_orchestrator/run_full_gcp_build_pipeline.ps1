@@ -333,6 +333,7 @@ Log "Uploading private RSA release-keys, build script & 1s live telemetry dashbo
 $guardSh = "C:\Users\MUHAMMAD_AMMAR\.gemini\antigravity\scratch\pixelos17-r5x-builder\auto_poweroff_if_pc_offline.sh"
 $healPy = "C:\Users\MUHAMMAD_AMMAR\.gemini\antigravity\scratch\pixelos17-r5x-builder\tools\auto_heal_vendor_bp.py"
 $healCppPy = "C:\Users\MUHAMMAD_AMMAR\.gemini\antigravity\scratch\pixelos17-r5x-builder\tools\auto_heal_cpp_headers.py"
+$verifyKPy = "C:\Users\MUHAMMAD_AMMAR\.gemini\antigravity\scratch\pixelos17-r5x-builder\tools\verify_built_kernel_and_images.py"
 & scp.exe @sshOpts $signingTar "ammar_gcp_pixelos@${ip}:~/private_signing_keys_DO_NOT_SHARE.tar.gz"
 & scp.exe @sshOpts $buildSh "ammar_gcp_pixelos@${ip}:~/05_gcp_autonomous_master_build.sh"
 if (Test-Path $healPy) {
@@ -340,6 +341,9 @@ if (Test-Path $healPy) {
 }
 if (Test-Path $healCppPy) {
     & scp.exe @sshOpts $healCppPy "ammar_gcp_pixelos@${ip}:~/auto_heal_cpp_headers.py"
+}
+if (Test-Path $verifyKPy) {
+    & scp.exe @sshOpts $verifyKPy "ammar_gcp_pixelos@${ip}:~/verify_built_kernel_and_images.py"
 }
 if (Test-Path $guardSh) {
     & scp.exe @sshOpts $guardSh "ammar_gcp_pixelos@${ip}:~/auto_poweroff_if_pc_offline.sh"
@@ -447,4 +451,13 @@ foreach ($batName in @("FLASH_FIXED_PIXELOS17.bat", "UPGRADE_KEEP_DATA_PIXELOS17
 }
 
 Log "=== ALL_CLOUD_WORK_AND_TEARDOWN_100_PERCENT_COMPLETE ==="
+$preFlashGate = "C:\Users\MUHAMMAD_AMMAR\.gemini\antigravity\scratch\pixelos17-r5x-builder\windows_orchestrator\verify_kernel_and_boot_preflash.ps1"
+if (Test-Path $preFlashGate) {
+    Copy-Item -Force $preFlashGate "$destDir\verify_kernel_and_boot_preflash.ps1"
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$destDir\verify_kernel_and_boot_preflash.ps1" $destDir 2>&1 | ForEach-Object { Log "  $_" }
+    if ($LASTEXITCODE -ne 0) {
+        Log "[FATAL] Pre-flash full kernel & bootimage security gate failed! Blocking flash!"
+        exit 6
+    }
+}
 Log "Verified ROM ready at: $destDir\$newRom"
