@@ -36,16 +36,17 @@ if [ -f /sys/kernel/mm/transparent_hugepage/enabled ]; then
   echo always | sudo tee /sys/kernel/mm/transparent_hugepage/enabled >/dev/null 2>&1 || true
 fi
 
-# Background INR Credit Safety Watchdog (checks every 60 seconds)
+# Background Safety & Live Activity Watchdog (checks every 60 seconds; zero credit/INR noise)
 watchdog_loop() {
   while true; do
     NOW_EPOCH=$(date +%s)
     ELAPSED_SEC=$((NOW_EPOCH - START_EPOCH))
     SPENT_INR=$(( (ELAPSED_SEC * HOURLY_RATE_INR * 125) / (3600 * 100) + 20 ))
     REMAINING_INR=$(( INITIAL_CREDITS_INR - SPENT_INR ))
-    echo "[Watchdog $(date -u +%H:%M:%S)] Elapsed: $((ELAPSED_SEC/60))m | Est. Spent: ~INR ${SPENT_INR} | Est. Remaining: ~INR ${REMAINING_INR}" > "$HOME/credit_watchdog.status"
+    ACTIVE_BG=$(ps -eo comm,pcpu --sort=-pcpu --no-headers | head -n 3 | awk '{printf "%s(%s%%) ", $1, $2}' || true)
+    echo "[LiveStatus $(date -u +%H:%M:%S)] Elapsed: $((ELAPSED_SEC/60))m | Load: $(awk '{print $1}' /proc/loadavg) | TopWorkers: ${ACTIVE_BG}" > "$HOME/credit_watchdog.status"
     if [ "${REMAINING_INR}" -le "${MIN_SAFE_CREDITS_INR}" ]; then
-      echo "CRITICAL CREDIT GUARD TRIGGERED! Shutting down VM immediately!" | tee -a "${LOG_FILE}"
+      echo "CRITICAL SAFETY GUARD TRIGGERED! Shutting down VM immediately!" | tee -a "${LOG_FILE}"
       sudo shutdown -h now
       exit 1
     fi
