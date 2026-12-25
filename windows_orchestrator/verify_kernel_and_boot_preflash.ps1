@@ -183,7 +183,7 @@ function Verify-WholeFileSignApkSignature([string]$zipPath, [System.IO.Compressi
     }
     $fs = [System.IO.File]::OpenRead($zipPath)
     try {
-        $readLen = [Math]::Min(4096, [int]$fs.Length)
+        $readLen = [int][Math]::Min(4096L, $fs.Length)
         $fs.Seek(-$readLen, [System.IO.SeekOrigin]::End) | Out-Null
         $tail = New-Object byte[] $readLen
         [void]$fs.Read($tail, 0, $readLen)
