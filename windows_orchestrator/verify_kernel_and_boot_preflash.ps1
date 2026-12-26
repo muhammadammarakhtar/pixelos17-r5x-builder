@@ -255,6 +255,20 @@ try {
         }
     }
     Verify-WholeFileSignApkSignature $romZipFull $romZip $romZipName
+    $metaEntry = $romZip.Entries | Where-Object { $_.FullName -eq "META-INF/com/android/metadata" } | Select-Object -First 1
+    if ($metaEntry) {
+        $msReader = New-Object System.IO.StreamReader($metaEntry.Open())
+        $metaTxt = $msReader.ReadToEnd()
+        $msReader.Dispose()
+        if ($metaTxt -notmatch "pre-device=.*r5x") {
+            Fail-Gate "${romZipName}: OTA metadata pre-device does not target r5x! ($metaTxt)"
+        }
+        $spMatch = [regex]::Match($metaTxt, "post-security-patch-level=(\d{4}-\d{2}-\d{2})")
+        if (-not $spMatch.Success -or $spMatch.Groups[1].Value -lt "2026-12-05") {
+            Fail-Gate "${romZipName}: OTA security patch level too old or missing in metadata ($metaTxt)"
+        }
+        Write-Host "  [PASS] ${romZipName}: OTA metadata verified (device=r5x, security_patch=$($spMatch.Groups[1].Value))" -ForegroundColor Green
+    }
     $bootEntry = $romZip.Entries | Where-Object { $_.FullName -eq "boot.img" } | Select-Object -First 1
     $bootStream = $bootEntry.Open()
     $bootMs = New-Object System.IO.MemoryStream

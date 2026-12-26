@@ -82,6 +82,13 @@ def main() -> int:
     if lpg_path.is_file() and b"Retrying without." not in lpg_path.read_bytes():
         fail("recovery libprocessgroup_setup.so missing pre-5.7 cgroup2 nullptr mount fallback!")
 
+    prod_prop = prod / "product" / "etc" / "build.prop"
+    if prod_prop.is_file():
+        ppt = prod_prop.read_text(encoding="utf-8", errors="ignore")
+        if "ro.bpf.kver_override=5.15" in ppt or "ro.bpf.kver_override=5.10.239" not in ppt:
+            fail("product/etc/build.prop must set ro.bpf.kver_override=5.10.239 (5.15+ causes reboot,bpfloader-failed on Linux 4.14.357)!")
+        print("[BPF KVER GATE PASSED] product/etc/build.prop sets ro.bpf.kver_override=5.10.239")
+
     b_boot = check_boot_img(prod / "boot.img", expect_rec_dtbo=False)
     b_rec = check_boot_img(prod / "recovery.img", expect_rec_dtbo=True)
     if b_boot != b_rec:

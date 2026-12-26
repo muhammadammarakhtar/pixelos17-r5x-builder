@@ -209,7 +209,7 @@ if [[ "${LOCAL_ASB}" < "2026-12-05" ]]; then
 fi
 echo "[SECURITY PATCH PARITY GATE PASSED] Building Android 17 QPR2 (CP4A) Security Patch: ${LOCAL_ASB}."
 
-# Gate 2: Pixel GMS 17.2 + CP4A Linux 4.14 Zygote/PCC + QPR2 BPF 5.15.136 Gate
+# Gate 2: Pixel GMS 17.2 + CP4A Linux 4.14 Zygote/PCC + QPR2+ BPF 5.10.239 Auto-Healer & Gate
 if [ ! -d "vendor/pixel/gms" ]; then
   echo "FATAL PIXEL GMS GATE: vendor/pixel/gms (proprietary_vendor_pixel_gms-17.2) missing!"
   exit 1
@@ -219,11 +219,49 @@ if [ ! -f "vendor/lineage/release/aconfig/cp4a/android.os/native_app_zygote_flag
   echo "FATAL CP4A STABILITY GATE: Missing cp4a native_app_zygote or PCC UID 30119 overrides!"
   exit 1
 fi
-if ! grep -q '^ro\.bpf\.kver_override=5\.15\.136' device/realme/r5x/configs/props/product.prop; then
-  echo "FATAL QPR2 BPF GATE: ro.bpf.kver_override=5.15.136 missing in device/realme/r5x/configs/props/product.prop!"
-  exit 1
-fi
-echo "[QPR2 PIXEL GMS 17.2 + CP4A + BPF 5.15.136 GATE PASSED] All Android 17 QPR2 flagship & stability requirements verified."
+# Eternal BPF Bootloop-Immunity Auto-Healer & Gate (prevents reboot,bpfloader-failed forever):
+# r5x Linux 4.14.357 has 5.10 eBPF backported (NOT 5.15 CGROUP_SOCKOPT/SOCK_OPS bpf_get_netns_cookie).
+# Therefore ro.bpf.kver_override MUST be 5.10.239, NetBpfLoad.cpp 26Q3+/27Q2+ gates MUST accept 5.10+,
+# and BpfHandler.cpp 26Q4+ CGROUP_SOCKOPS_PROG_PATH attach/query MUST require isAtLeastKernelVersion(5, 15).
+python3 - << 'PY'
+import pathlib, re, sys
+
+prop_p = pathlib.Path("device/realme/r5x/configs/props/product.prop")
+pt = prop_p.read_text(encoding="utf-8")
+if "ro.bpf.kver_override=5.15" in pt:
+    pt = re.sub(r"^ro\.bpf\.kver_override=.*$", "ro.bpf.kver_override=5.10.239", pt, flags=re.M)
+    prop_p.write_text(pt, encoding="utf-8", newline="\n")
+    print("[AUTO-HEAL BPF PROP] Corrected ro.bpf.kver_override -> 5.10.239 in product.prop")
+if "ro.bpf.kver_override=5.10.239" not in pt:
+    sys.exit("FATAL QPR2 BPF GATE: ro.bpf.kver_override=5.10.239 missing in product.prop!")
+if "persist.bpf.wattson.disable=true" not in pt:
+    pt = pt.rstrip("\n") + "\npersist.bpf.wattson.disable=true\n"
+    prop_p.write_text(pt, encoding="utf-8", newline="\n")
+
+nb_p = pathlib.Path("packages/modules/Connectivity/bpf/loader/NetBpfLoad.cpp")
+if nb_p.is_file():
+    nbt = nb_p.read_text(encoding="utf-8")
+    nbt_new = re.sub(
+        r"if\s*\(\s*(isAtLeast2[6-9]Q[1-4])\s*&&\s*!isAtLeastKernelVersion\(\s*[56]\s*,\s*\d+\s*\)\s*\)",
+        r"if (\1 && !isAtLeastKernelVersion(5, 10))",
+        nbt,
+    )
+    if nbt_new != nbt:
+        nb_p.write_text(nbt_new, encoding="utf-8", newline="\n")
+        print("[AUTO-HEAL NETBPFLOAD] Relaxed 26Q3+/27Q2+ minimum kernel gate to 5.10 in NetBpfLoad.cpp")
+
+bh_p = pathlib.Path("packages/modules/Connectivity/bpf/netd/BpfHandler.cpp")
+if bh_p.is_file():
+    bht = bh_p.read_text(encoding="utf-8")
+    bht_new = bht.replace(
+        "if (isAtLeast26Q4 || (isAtLeast26Q2 && isAtLeastKernelVersion(6, 1)))",
+        "if ((isAtLeast26Q4 && isAtLeastKernelVersion(5, 15)) || (isAtLeast26Q2 && isAtLeastKernelVersion(6, 1)))",
+    )
+    if bht_new != bht:
+        bh_p.write_text(bht_new, encoding="utf-8", newline="\n")
+        print("[AUTO-HEAL BPFHANDLER] Gated 26Q4+ CGROUP_SOCKOPS_PROG_PATH behind kernel 5.15+ in BpfHandler.cpp")
+PY
+echo "[QPR2 PIXEL GMS 17.2 + CP4A + BPF 5.10.239 GATE PASSED] All Android 17 QPR2 flagship & BPF bootability requirements verified."
 
 # Hard Kernel Bootability Gate (prevents T+12s init/netd/clone3 reboot-to-bootloader forever)
 if ! grep -q '^CONFIG_CRYPTO_SHA1=y' kernel/realme/r5x/arch/arm64/configs/r5x_defconfig; then
