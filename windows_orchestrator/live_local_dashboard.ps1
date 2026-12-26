@@ -5,6 +5,19 @@ $sumsFile = Join-Path $destDir "SHA256SUMS.txt"
 $finFlag = Join-Path $destDir "build_finished.flag"
 
 [Console]::CursorVisible = $false
+# Disable Windows CMD QuickEdit Mode (0x0040) so clicking inside the terminal window NEVER freezes live output
+try {
+    Add-Type -Namespace Win32 -Name ConsoleQuickEdit -MemberDefinition @'
+        [DllImport("kernel32.dll", SetLastError = true)] public static extern IntPtr GetStdHandle(int nStdHandle);
+        [DllImport("kernel32.dll", SetLastError = true)] public static extern bool GetConsoleMode(IntPtr hConsoleHandle, out uint lpMode);
+        [DllImport("kernel32.dll", SetLastError = true)] public static extern bool SetConsoleMode(IntPtr hConsoleHandle, uint dwMode);
+'@ -ErrorAction SilentlyContinue
+    $hIn = [Win32.ConsoleQuickEdit]::GetStdHandle(-10)
+    $mode = 0
+    if ([Win32.ConsoleQuickEdit]::GetConsoleMode($hIn, [ref]$mode)) {
+        [void][Win32.ConsoleQuickEdit]::SetConsoleMode($hIn, ($mode -band (-bnot 0x0040)) -bor 0x0080)
+    }
+} catch {}
 Clear-Host
 
 $spin = @('|', '/', '-', '\')

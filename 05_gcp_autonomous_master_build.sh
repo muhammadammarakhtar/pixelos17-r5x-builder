@@ -15,6 +15,14 @@ LOG_FILE="$HOME/pixelos17_build.log"
 
 sudo loginctl enable-linger "$(whoami)" 2>/dev/null || true
 
+# Auto-attach 1s Real-Time Foreground+Background Telemetry Top Pane whenever running inside tmux pos17
+if [ -f "$HOME/live_dash.sh" ] && tmux has-session -t pos17 2>/dev/null; then
+  if [ "$(tmux list-panes -t pos17 2>/dev/null | wc -l)" -eq 1 ]; then
+    tmux split-window -v -b -l 5 -t pos17 "bash $HOME/live_dash.sh" 2>/dev/null || true
+    tmux select-pane -t pos17:.1 2>/dev/null || true
+  fi
+fi
+
 # Fix Ubuntu 24.04 AppArmor unprivileged userns restriction for AOSP nsjail & siso
 sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 echo "kernel.apparmor_restrict_unprivileged_userns=0" | sudo tee /etc/sysctl.d/99-aosp-nsjail.conf >/dev/null
