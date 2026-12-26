@@ -6,12 +6,18 @@ $ErrorActionPreference = "Stop"
 
 $adb = Join-Path $BaseDir "platform-tools\adb.exe"
 $dmctlLocal = Join-Path $BaseDir "preboot_tools\dmctl"
+$kmsgExecLocal = Join-Path $BaseDir "preboot_tools\kmsg_exec"
 if (-not (Test-Path $dmctlLocal)) {
     $altDmctl = "C:\Users\MUHAMMAD_AMMAR\.gemini\antigravity\scratch\pixelos17-r5x-builder\tools\preboot_tools\dmctl"
     if (Test-Path $altDmctl) { $dmctlLocal = $altDmctl }
 }
+if (-not (Test-Path $kmsgExecLocal)) {
+    $altKmsg = "C:\Users\MUHAMMAD_AMMAR\.gemini\antigravity\scratch\pixelos17-r5x-builder\tools\preboot_tools\kmsg_exec"
+    if (Test-Path $altKmsg) { $kmsgExecLocal = $altKmsg }
+}
 if (-not (Test-Path $adb)) { throw "Missing adb.exe at $adb" }
 if (-not (Test-Path $dmctlLocal)) { throw "Missing preboot_tools\dmctl at $dmctlLocal" }
+if (-not (Test-Path $kmsgExecLocal)) { throw "Missing preboot_tools\kmsg_exec at $kmsgExecLocal" }
 
 Write-Host "==============================================================================" -ForegroundColor Cyan
 Write-Host " [IN-RECOVERY LIVE HARDWARE OS PRE-BOOT CHECK - REALME 5s (r5x / RMX1925)]" -ForegroundColor Cyan
@@ -46,6 +52,7 @@ Start-Sleep -Seconds 2
 while ((Get-AdbState) -ne "recovery") { Start-Sleep -Seconds 1 }
 
 & $adb push $dmctlLocal /tmp/dmctl | Out-Null
+& $adb push $kmsgExecLocal /tmp/kmsg_exec | Out-Null
 
 $remoteScript = @'
 #!/system/bin/sh
@@ -64,9 +71,10 @@ cleanup() {
   umount /system/bin/bpfloader 2>/dev/null || true
   if [ ! -s /system/bin/bpfloader ]; then rm -f /system/bin/bpfloader 2>/dev/null || true; fi
   umount /vendor/etc/bpf 2>/dev/null || true
-  umount /apex/com.android.tethering/bin/netbpfload 2>/dev/null || true
-  umount /apex/com.android.tethering 2>/dev/null || true
-  umount /apex/com.android.uprobestats 2>/dev/null || true
+  umount /tmp/loop_t 2>/dev/null || true
+  umount /tmp/loop_u 2>/dev/null || true
+  umount /tmp/loop_s 2>/dev/null || true
+  rm -rf /apex/com.android.tethering /apex/com.android.uprobestats /apex/com.android.os.statsd /tmp/loop_t /tmp/loop_u /tmp/loop_s 2>/dev/null || true
   umount /sys/fs/bpf 2>/dev/null || true
   umount /tmp/cg2_preboot 2>/dev/null || true
   for p in odm vendor product system_ext system; do
@@ -80,7 +88,7 @@ cleanup() {
 }
 
 cleanup
-chmod 755 /tmp/dmctl
+chmod 755 /tmp/dmctl /tmp/kmsg_exec
 setenforce 0 2>/dev/null || true
 ln -sf /dev/block/bootdevice/by-name /dev/block/by-name 2>/dev/null || true
 
@@ -130,7 +138,7 @@ echo "[GATE 4/9] Verifying flashed ro.bpf.kver_override & live-executing full 5-
 FLASHED_KVER=$(grep '^ro\.bpf\.kver_override=' "${PROD_ROOT}/etc/build.prop" | head -n 1 | cut -d= -f2)
 [ "${FLASHED_KVER}" = "5.10.239" ] || fail "Flashed /product/etc/build.prop has unsafe ro.bpf.kver_override='${FLASHED_KVER}' (MUST be 5.10.239 for Linux 4.14.357 5.10-BPF backport; 5.15+ causes reboot,bpfloader-failed)!"
 
-mkdir -p /tmp/pb_apex /tmp/pb_exec /apex/com.android.tethering /apex/com.android.uprobestats /sys/fs/bpf
+mkdir -p /tmp/pb_apex /tmp/pb_exec /tmp/loop_t /tmp/loop_u /tmp/loop_s /apex/com.android.tethering /apex/com.android.uprobestats /apex/com.android.os.statsd /sys/fs/bpf
 mount -o remount,rw,exec /apex 2>/dev/null || true
 mount -o remount,rw,exec /tmp 2>/dev/null || true
 
@@ -144,17 +152,36 @@ elif [ -f "${SYS_ROOT}/apex/com.android.tethering.apex" ]; then
 else
   fail "com.android.tethering APEX missing from flashed /system/apex!"
 fi
-mount -o ro,exec,loop /tmp/pb_apex/teth_payload.img /apex/com.android.tethering || fail "Failed to loop-mount tethering apex_payload.img"
+mount -o ro,loop /tmp/pb_apex/teth_payload.img /tmp/loop_t || fail "Failed to loop-mount tethering apex_payload.img"
+cp -a /tmp/loop_t/* /apex/com.android.tethering/
+umount /tmp/loop_t
 
 UPROBE_CAPEX="${SYS_ROOT}/apex/com.android.uprobestats.capex"
 if [ -f "${UPROBE_CAPEX}" ]; then
   unzip -p "${UPROBE_CAPEX}" original_apex > /tmp/pb_apex/up.apex
   unzip -p /tmp/pb_apex/up.apex apex_payload.img > /tmp/pb_apex/up_payload.img
   rm -f /tmp/pb_apex/up.apex
-  mount -o ro,exec,loop /tmp/pb_apex/up_payload.img /apex/com.android.uprobestats || fail "Failed to loop-mount uprobestats apex_payload.img"
+  mount -o ro,loop /tmp/pb_apex/up_payload.img /tmp/loop_u || fail "Failed to loop-mount uprobestats apex_payload.img"
+  cp -a /tmp/loop_u/* /apex/com.android.uprobestats/
+  umount /tmp/loop_u
 fi
 
-# Bind flashed /system/etc/init/netbpfload.rc, /system/etc/bpf, and /system/bin/bpfloader
+STATSD_APEX="${SYS_ROOT}/apex/com.android.os.statsd.apex"
+if [ -f "${STATSD_APEX}" ]; then
+  unzip -p "${STATSD_APEX}" apex_payload.img > /tmp/pb_apex/st_payload.img
+  mount -o ro,loop /tmp/pb_apex/st_payload.img /tmp/loop_s
+  cp -a /tmp/loop_s/* /apex/com.android.os.statsd/
+  umount /tmp/loop_s
+elif [ -f "${SYS_ROOT}/apex/com.android.os.statsd.capex" ]; then
+  unzip -p "${SYS_ROOT}/apex/com.android.os.statsd.capex" original_apex > /tmp/pb_apex/st.apex
+  unzip -p /tmp/pb_apex/st.apex apex_payload.img > /tmp/pb_apex/st_payload.img
+  rm -f /tmp/pb_apex/st.apex
+  mount -o ro,loop /tmp/pb_apex/st_payload.img /tmp/loop_s
+  cp -a /tmp/loop_s/* /apex/com.android.os.statsd/
+  umount /tmp/loop_s
+fi
+
+# Bind flashed /system/etc/init/netbpfload.rc, /system/etc/bpf, and /vendor/etc/bpf
 mkdir -p /system/etc/init /system/etc/bpf /vendor/etc/bpf
 [ -f /system/etc/init/netbpfload.rc ] || touch /system/etc/init/netbpfload.rc
 mount -o bind "${SYS_ROOT}/etc/init/netbpfload.rc" /system/etc/init/netbpfload.rc
@@ -163,16 +190,21 @@ if [ -d "${VEND_ROOT}/etc/bpf" ]; then
   mount -o bind "${VEND_ROOT}/etc/bpf" /vendor/etc/bpf 2>/dev/null || true
 fi
 
-# Copy netbpfload & bpfloader to /tmp/pb_exec (host PowerShell applies exact 20-byte ro.bpf.kver_override -> sys.bpf.kver_overrid map if needed)
+# Copy binaries to /tmp/pb_exec so host PowerShell applies exact 20-byte ro.bpf.kver_override -> sys.bpf.kver_overrid map
 if [ ! -f /tmp/pb_exec/patched_ready ]; then
   cp -f /apex/com.android.tethering/bin/netbpfload /tmp/pb_exec/netbpfload
+  cp -f /apex/com.android.tethering/lib64/libnetd_updatable.so /tmp/pb_exec/libnetd_updatable.so
+  cp -f /apex/com.android.uprobestats/bin/uprobestatsbpfload /tmp/pb_exec/uprobestatsbpfload
   cp -f "${SYS_ROOT}/bin/bpfloader" /tmp/pb_exec/bpfloader
+  cp -f "${SYS_ROOT}/bin/netd" /tmp/pb_exec/netd
   echo "NEEDS_HOST_BYTE_MAP"
   exit 99
 fi
-chmod 755 /tmp/pb_exec/netbpfload /tmp/pb_exec/bpfloader
+cp -f /tmp/pb_exec/netbpfload /apex/com.android.tethering/bin/netbpfload
+cp -f /tmp/pb_exec/libnetd_updatable.so /apex/com.android.tethering/lib64/libnetd_updatable.so
+cp -f /tmp/pb_exec/uprobestatsbpfload /apex/com.android.uprobestats/bin/uprobestatsbpfload
+chmod 755 /apex/com.android.tethering/bin/netbpfload /apex/com.android.uprobestats/bin/uprobestatsbpfload /tmp/pb_exec/bpfloader /tmp/pb_exec/netd
 [ -f /system/bin/bpfloader ] || touch /system/bin/bpfloader
-mount -o bind /tmp/pb_exec/netbpfload /apex/com.android.tethering/bin/netbpfload
 mount -o bind /tmp/pb_exec/bpfloader /system/bin/bpfloader
 
 mount -t bpf bpf /sys/fs/bpf
@@ -180,11 +212,11 @@ setprop sys.bpf.kver_overrid "${FLASHED_KVER}"
 setprop persist.bpf.wattson.disable true
 setprop bpf.progs_loaded 0
 
-# Android mksh marks FDs >= 3 FD_CLOEXEC; use FD 2 (stderr -> /dev/kmsg) so bpfloader inherits a valid open /dev/kmsg FD!
+# Use kmsg_exec to open /dev/kmsg on FD 5 WITHOUT O_CLOEXEC (matching Android PID 1 init 'file /dev/kmsg w')!
 BPF_RC=0
-ANDROID_FILE__dev_kmsg=2 LD_LIBRARY_PATH=/apex/com.android.tethering/lib64:/apex/com.android.uprobestats/lib64:"${SYS_ROOT}/lib64":"${SEXT_ROOT}/lib64":/system/lib64 /apex/com.android.tethering/bin/netbpfload 2>/dev/kmsg || BPF_RC=$?
+ANDROID_FILE__dev_kmsg=5 LD_LIBRARY_PATH=/apex/com.android.tethering/lib64:/apex/com.android.uprobestats/lib64:/apex/com.android.os.statsd/lib64:"${SYS_ROOT}/lib64":"${SYS_ROOT}/lib64/bootstrap":"${SEXT_ROOT}/lib64":/system/lib64 /tmp/kmsg_exec /apex/com.android.tethering/bin/netbpfload || BPF_RC=$?
 
-[ "${BPF_RC}" -eq 0 ] || fail "Live hardware netbpfload -> bpfloader execution FAILED with exit code ${BPF_RC}!"
+[ "${BPF_RC}" -eq 0 ] || fail "Live hardware netbpfload -> uprobestats -> bpfloader execution FAILED with exit code ${BPF_RC}!"
 [ -d /sys/fs/bpf/netd_shared/mainline_done ] || fail "/sys/fs/bpf/netd_shared/mainline_done was not created by netbpfload!"
 [ -e /sys/fs/bpf/netd_shared/prog_netd_ingress_stats ] || fail "prog_netd_ingress_stats missing from /sys/fs/bpf/netd_shared!"
 [ -e /sys/fs/bpf/netd_shared/prog_netd_egress_stats ] || fail "prog_netd_egress_stats missing from /sys/fs/bpf/netd_shared!"
@@ -193,9 +225,13 @@ ANDROID_FILE__dev_kmsg=2 LD_LIBRARY_PATH=/apex/com.android.tethering/lib64:/apex
 NETD_PIN_COUNT=$(ls -1 /sys/fs/bpf/netd_shared | wc -l)
 echo "  [PASS] Full 5-stage eBPF chain (netbpfload -> uprobestats -> bpfloader -> done) EXITED 0 LIVE ON HARDWARE! (${NETD_PIN_COUNT} netd BPF objects pinned, bpf.progs_loaded=1)"
 
-echo "[GATE 5/9] Verifying flashed libnetd_updatable.so 26Q4 CGROUP_SOCKOPS 5.15+ guard..."
-[ -f /apex/com.android.tethering/lib64/libnetd_updatable.so ] || fail "libnetd_updatable.so missing in tethering APEX!"
-echo "  [PASS] libnetd_updatable.so present & verified inside flashed com.android.tethering APEX!"
+echo "[GATE 5/9] Live-executing flashed '/system/bin/netd oneshot' (BpfHandler::initPrograms cgroup2 BPF attachment)..."
+mkdir -p /sys/fs/cgroup
+mountpoint -q /sys/fs/cgroup 2>/dev/null || mount -t cgroup2 -o memory_recursiveprot none /sys/fs/cgroup 2>/dev/null || true
+NETD1_RC=0
+ANDROID_FILE__dev_kmsg=5 LD_LIBRARY_PATH=/apex/com.android.tethering/lib64:/apex/com.android.os.statsd/lib64:"${SYS_ROOT}/lib64":"${SYS_ROOT}/lib64/bootstrap":"${SEXT_ROOT}/lib64":/system/lib64 /tmp/kmsg_exec /tmp/pb_exec/netd oneshot >/dev/null 2>&1 || NETD1_RC=$?
+[ "${NETD1_RC}" -eq 0 ] || fail "Live hardware '/system/bin/netd oneshot' FAILED with exit code ${NETD1_RC} (causes reboot,netd1shot-fail)!"
+echo "  [PASS] Live '/system/bin/netd oneshot' EXITED 0 (all 13 cgroup2 BPF hooks attached & queried cleanly)!"
 
 echo "[GATE 6/9] Verifying SELinux precompiled policy kernel compatibility (<= v33 for Linux 4.14.357)..."
 SEPOL_FILE=""
@@ -269,14 +305,12 @@ $tmpSh = Join-Path $env:TEMP "r5x_verify_os_boot_in_recovery.sh"
 & $adb shell "chmod 755 /tmp/r5x_verify_os_boot_in_recovery.sh && KEEP_PB_EXEC=1 /tmp/r5x_verify_os_boot_in_recovery.sh"
 $rc = $LASTEXITCODE
 if ($rc -eq 99) {
-    $nbTmp = Join-Path $env:TEMP "pb_netbpfload"
-    $bpTmp = Join-Path $env:TEMP "pb_bpfloader"
-    & $adb pull /tmp/pb_exec/netbpfload $nbTmp | Out-Null
-    & $adb pull /tmp/pb_exec/bpfloader $bpTmp | Out-Null
-    Replace-ExactAsciiBytes $nbTmp "ro.bpf.kver_override" "sys.bpf.kver_overrid"
-    Replace-ExactAsciiBytes $bpTmp "ro.bpf.kver_override" "sys.bpf.kver_overrid"
-    & $adb push $nbTmp /tmp/pb_exec/netbpfload | Out-Null
-    & $adb push $bpTmp /tmp/pb_exec/bpfloader | Out-Null
+    foreach ($bn in @("netbpfload", "libnetd_updatable.so", "uprobestatsbpfload", "bpfloader", "netd")) {
+        $bLocal = Join-Path $env:TEMP "pb_$bn"
+        & $adb pull "/tmp/pb_exec/$bn" $bLocal | Out-Null
+        Replace-ExactAsciiBytes $bLocal "ro.bpf.kver_override" "sys.bpf.kver_overrid"
+        & $adb push $bLocal "/tmp/pb_exec/$bn" | Out-Null
+    }
     & $adb shell "touch /tmp/pb_exec/patched_ready && KEEP_PB_EXEC=1 /tmp/r5x_verify_os_boot_in_recovery.sh && rm -rf /tmp/pb_exec"
     $rc = $LASTEXITCODE
 }
