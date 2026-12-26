@@ -62,6 +62,7 @@ cleanup() {
   umount /system/etc/init/netbpfload.rc 2>/dev/null || true
   umount /system/etc/bpf 2>/dev/null || true
   umount /system/bin/bpfloader 2>/dev/null || true
+  if [ ! -s /system/bin/bpfloader ]; then rm -f /system/bin/bpfloader 2>/dev/null || true; fi
   umount /vendor/etc/bpf 2>/dev/null || true
   umount /apex/com.android.tethering/bin/netbpfload 2>/dev/null || true
   umount /apex/com.android.tethering 2>/dev/null || true
@@ -169,6 +170,7 @@ if [ ! -f /tmp/pb_exec/patched_ready ]; then
   exit 99
 fi
 chmod 755 /tmp/pb_exec/netbpfload /tmp/pb_exec/bpfloader
+[ -f /system/bin/bpfloader ] || touch /system/bin/bpfloader
 mount -o bind /tmp/pb_exec/netbpfload /apex/com.android.tethering/bin/netbpfload
 mount -o bind /tmp/pb_exec/bpfloader /system/bin/bpfloader
 
