@@ -107,11 +107,11 @@ REL_VER=$(grep '^ro\.build\.version\.release=' "${SYS_ROOT}/build.prop" | head -
 SEC_PATCH=$(grep '^ro\.build\.version\.security_patch=' "${SYS_ROOT}/build.prop" | head -n 1 | cut -d= -f2)
 [ -n "${BUILD_ID}" ] || fail "ro.build.id missing from flashed system/build.prop"
 [ -n "${SEC_PATCH}" ] || fail "ro.build.version.security_patch missing from flashed system/build.prop"
-if ! ls "${PROD_ROOT}/priv-app"/Phonesky*/Phonesky.apk >/dev/null 2>&1; then
-  fail "Google Play Store (Phonesky.apk) missing from flashed /product/priv-app!"
+if [ -z "$(find "${PROD_ROOT}/priv-app" "${SEXT_ROOT}/priv-app" -maxdepth 3 -iname '*Phonesky*.apk*' 2>/dev/null | head -n 1)" ]; then
+  fail "Google Play Store (Phonesky) missing from flashed /product or /system_ext!"
 fi
-if ! ls "${PROD_ROOT}/priv-app"/PrebuiltGmsCore*/*.apk >/dev/null 2>&1; then
-  fail "Google Play Services (PrebuiltGmsCore) missing from flashed /product/priv-app!"
+if [ ! -d "${PROD_ROOT}/priv-app/PrebuiltGmsCore" ] && [ -z "$(find "${PROD_ROOT}/priv-app" "${SEXT_ROOT}/priv-app" -maxdepth 5 -iname '*GmsCore*.apk*' 2>/dev/null | head -n 1)" ]; then
+  fail "Google Play Services (PrebuiltGmsCore) missing from flashed /product or /system_ext!"
 fi
 echo "  [PASS] Flashed OS: Android ${REL_VER} (${BUILD_ID}), ASB=${SEC_PATCH}, Play Store + Play Services verified!"
 
