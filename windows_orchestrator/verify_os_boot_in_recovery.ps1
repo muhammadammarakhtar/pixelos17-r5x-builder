@@ -177,10 +177,9 @@ setprop sys.bpf.kver_overrid "${FLASHED_KVER}"
 setprop persist.bpf.wattson.disable true
 setprop bpf.progs_loaded 0
 
-exec 3>/dev/kmsg
-ANDROID_FILE__dev_kmsg=3 LD_LIBRARY_PATH=/apex/com.android.tethering/lib64:/apex/com.android.uprobestats/lib64:"${SYS_ROOT}/lib64":"${SEXT_ROOT}/lib64":/system/lib64 /apex/com.android.tethering/bin/netbpfload
+# Android mksh marks FDs >= 3 FD_CLOEXEC; use FD 2 (stderr -> /dev/kmsg) so bpfloader inherits a valid open /dev/kmsg FD!
+ANDROID_FILE__dev_kmsg=2 LD_LIBRARY_PATH=/apex/com.android.tethering/lib64:/apex/com.android.uprobestats/lib64:"${SYS_ROOT}/lib64":"${SEXT_ROOT}/lib64":/system/lib64 /apex/com.android.tethering/bin/netbpfload 2>/dev/kmsg
 BPF_RC=$?
-exec 3>&-
 
 [ "${BPF_RC}" -eq 0 ] || fail "Live hardware netbpfload -> bpfloader execution FAILED with exit code ${BPF_RC}!"
 [ -d /sys/fs/bpf/netd_shared/mainline_done ] || fail "/sys/fs/bpf/netd_shared/mainline_done was not created by netbpfload!"
