@@ -178,14 +178,15 @@ setprop persist.bpf.wattson.disable true
 setprop bpf.progs_loaded 0
 
 exec 3>/dev/kmsg
-ANDROID_FILE__dev_kmsg=3 LD_LIBRARY_PATH=/apex/com.android.tethering/lib64:/apex/com.android.uprobestats/lib64:"${SYS_ROOT}/lib64":/system/lib64 /apex/com.android.tethering/bin/netbpfload
+ANDROID_FILE__dev_kmsg=3 LD_LIBRARY_PATH=/apex/com.android.tethering/lib64:/apex/com.android.uprobestats/lib64:"${SYS_ROOT}/lib64":"${SEXT_ROOT}/lib64":/system/lib64 /apex/com.android.tethering/bin/netbpfload
 BPF_RC=$?
 exec 3>&-
 
 [ "${BPF_RC}" -eq 0 ] || fail "Live hardware netbpfload -> bpfloader execution FAILED with exit code ${BPF_RC}!"
 [ -d /sys/fs/bpf/netd_shared/mainline_done ] || fail "/sys/fs/bpf/netd_shared/mainline_done was not created by netbpfload!"
-[ -e /sys/fs/bpf/netd_shared/prog_netd_cgroupskb_ingress_stats ] || fail "prog_netd_cgroupskb_ingress_stats missing from /sys/fs/bpf/netd_shared!"
-[ -e /sys/fs/bpf/netd_shared/prog_netd_cgroupskb_egress_stats ] || fail "prog_netd_cgroupskb_egress_stats missing from /sys/fs/bpf/netd_shared!"
+[ -e /sys/fs/bpf/netd_shared/prog_netd_ingress_stats ] || fail "prog_netd_ingress_stats missing from /sys/fs/bpf/netd_shared!"
+[ -e /sys/fs/bpf/netd_shared/prog_netd_egress_stats ] || fail "prog_netd_egress_stats missing from /sys/fs/bpf/netd_shared!"
+[ ! -e /sys/fs/bpf/netd_shared/prog_netd_sockops_prog ] || fail "Unsafe 5.15+ prog_netd_sockops_prog was loaded on 5.10 kernel!"
 [ "$(getprop bpf.progs_loaded)" = "1" ] || fail "bpf.progs_loaded property did not reach 1 after bpfloader completion!"
 NETD_PIN_COUNT=$(ls -1 /sys/fs/bpf/netd_shared | wc -l)
 echo "  [PASS] Full 5-stage eBPF chain (netbpfload -> uprobestats -> bpfloader -> done) EXITED 0 LIVE ON HARDWARE! (${NETD_PIN_COUNT} netd BPF objects pinned, bpf.progs_loaded=1)"
