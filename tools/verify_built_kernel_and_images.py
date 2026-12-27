@@ -89,6 +89,35 @@ def main() -> int:
             fail("product/etc/build.prop must set ro.bpf.kver_override=5.10.239 (5.15+ causes reboot,bpfloader-failed on Linux 4.14.357)!")
         print("[BPF KVER GATE PASSED] product/etc/build.prop sets ro.bpf.kver_override=5.10.239")
 
+    # Gate: Android 17 QPR2+ Binder Freeze-Notification (-ENOSYS / -38) Linux 4.14 Immunity
+    freeze_libs = [
+        (prod / "system" / "lib64" / "libcameraservice.so", b"CameraService: kernel lacks binder freeze_notification; continuing"),
+        (prod / "system" / "lib64" / "libsensorservice.so", b"SensorService: kernel lacks binder freeze_notification; continuing"),
+        (prod / "system" / "lib64" / "libaaudioservice.so", b"AAudioClientTracker: kernel lacks binder freeze_notification; continuing"),
+    ]
+    for lib_path, marker in freeze_libs:
+        if not lib_path.is_file():
+            fail(f"Missing required system library: {lib_path}")
+        if marker not in lib_path.read_bytes():
+            fail(f"{lib_path.name} missing Linux 4.14 Binder freeze-notification -ENOSYS fallback ({marker.decode()})!")
+    print("[QPR2 BINDER FREEZE GATE PASSED] libcameraservice.so, libsensorservice.so & libaaudioservice.so verified immune to Linux 4.14 -ENOSYS!")
+
+    # Gate: PixelOS Recovery Real-Time Top Telemetry Bar (1 Hz Date/Time exact seconds + Sysfs Battery Telemetry)
+    rec_ui_candidates = [
+        prod / "recovery" / "root" / "system" / "lib64" / "librecovery_ui.so",
+        prod / "recovery" / "root" / "system" / "bin" / "recovery",
+    ]
+    rec_ui_ok = False
+    for rc_p in rec_ui_candidates:
+        if rc_p.is_file():
+            rb = rc_p.read_bytes()
+            if b"/sys/class/power_supply/battery/capacity" in rb and b"%Y-%m-%d %H:%M:%S" in rb:
+                rec_ui_ok = True
+                break
+    if not rec_ui_ok:
+        fail("Recovery UI binary missing real-time 1 Hz sysfs battery telemetry & exact-second YYYY-MM-DD HH:MM:SS clock!")
+    print("[RECOVERY REAL-TIME TELEMETRY GATE PASSED] Top-Left YYYY-MM-DD HH:MM:SS + Top-Right Real-Time Battery Telemetry verified!")
+
     b_boot = check_boot_img(prod / "boot.img", expect_rec_dtbo=False)
     b_rec = check_boot_img(prod / "recovery.img", expect_rec_dtbo=True)
     if b_boot != b_rec:

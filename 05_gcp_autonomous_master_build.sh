@@ -15,6 +15,12 @@ LOG_FILE="$HOME/pixelos17_build.log"
 
 sudo loginctl enable-linger "$(whoami)" 2>/dev/null || true
 
+# Ensure permanent 12-minute Idle-VM Auto-Poweroff Guard is active (zero wasted credits if quota ever pauses!)
+if [ -f "$HOME/auto_poweroff_if_idle.sh" ]; then
+  touch "$HOME/.last_agent_activity"
+  nohup bash "$HOME/auto_poweroff_if_idle.sh" >/dev/null 2>&1 &
+fi
+
 # Auto-attach 1s Real-Time Foreground+Background Telemetry Top Pane whenever running inside tmux pos17
 if [ -f "$HOME/live_dash.sh" ] && tmux has-session -t pos17 2>/dev/null; then
   if [ "$(tmux list-panes -t pos17 2>/dev/null | wc -l)" -eq 1 ]; then
@@ -353,7 +359,12 @@ if ! grep -q 'mSyncedTemplates' device/realme/r5x/aidl/fingerprint/OppoDevice.cp
 fi
 echo "[FINGERPRINT GATE PASSED] Vendor FPC service @ 0x01ad94 == 0xd503201f (TrustZone do_enumerate enabled) and AIDL sync/cache verified."
 
-# Autonomous Self-Healing Vendor Android.bp & C++23/C++26 Modularized Header Gates (0-quota pre-flight healers!)
+# Autonomous Self-Healing Vendor Android.bp, C++23/C++26 Headers, QPR2+ Binder Freeze (-ENOSYS) & Recovery Real-Time UI Gates (0-quota pre-flight healers!)
+if [ -f "$HOME/auto_heal_qpr2_binder_and_recovery_ui.py" ]; then
+  python3 "$HOME/auto_heal_qpr2_binder_and_recovery_ui.py" "${WORK_DIR}" || exit 1
+elif [ -f "${WORK_DIR}/auto_heal_qpr2_binder_and_recovery_ui.py" ]; then
+  python3 "${WORK_DIR}/auto_heal_qpr2_binder_and_recovery_ui.py" "${WORK_DIR}" || exit 1
+fi
 if [ -f "$HOME/auto_heal_vendor_bp.py" ]; then
   python3 "$HOME/auto_heal_vendor_bp.py" "${WORK_DIR}"
 fi

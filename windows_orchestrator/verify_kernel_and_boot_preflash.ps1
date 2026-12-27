@@ -148,6 +148,9 @@ function Verify-BootOrRecoveryStream([System.IO.Stream]$imgStream, [string]$labe
         if ($cpioTxt -notmatch "Mounting memcg with memory_recursiveprot failed\. Retrying without\.") {
             Fail-Gate "${label}: Recovery ramdisk libprocessgroup_setup.so is MISSING pre-5.7 cgroup2 mount fallback!"
         }
+        if ($cpioTxt -notmatch "/sys/class/power_supply/battery/capacity" -or $cpioTxt -notmatch "%Y-%m-%d %H:%M:%S") {
+            Fail-Gate "${label}: Recovery ramdisk librecovery_ui.so is MISSING real-time 1 Hz battery telemetry & exact-second YYYY-MM-DD HH:MM:SS clock!"
+        }
     } else {
         $rdHdr = New-Object byte[] 16
         [void]$imgStream.Read($rdHdr, 0, 16)

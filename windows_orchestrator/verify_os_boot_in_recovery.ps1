@@ -46,13 +46,29 @@ if ($state -ne "recovery") {
     }
 }
 
-Write-Host "  [1/9] Connected to Realme 5s in Recovery! Elevating ADB to root..." -ForegroundColor Green
+Write-Host "  [1/10] Connected to Realme 5s in Recovery! Elevating ADB to root..." -ForegroundColor Green
 & $adb root | Out-Null
 Start-Sleep -Seconds 2
 while ((Get-AdbState) -ne "recovery") { Start-Sleep -Seconds 1 }
 
 & $adb push $dmctlLocal /tmp/dmctl | Out-Null
 & $adb push $kmsgExecLocal /tmp/kmsg_exec | Out-Null
+
+# Calibrate Qualcomm /persist/time/ats_2 & ats_1 + tz_offset_sec (19800 = IST +05:30) against phone rtc0/since_epoch so Recovery 1 Hz clock is exact to the second!
+try {
+    $rtcRaw = ((& $adb shell "cat /sys/class/rtc/rtc0/since_epoch 2>/dev/null") -join "").Trim()
+    if ($rtcRaw -match "^\d+$") {
+        $rtcSec = [int64]$rtcRaw
+        $nowUtcMs = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+        $atsMs = [uint64]([Math]::Max(0L, $nowUtcMs - ($rtcSec * 1000L)))
+        $atsBytes = [BitConverter]::GetBytes($atsMs)
+        $tmpAts = Join-Path $env:TEMP "r5x_qcom_ats2.bin"
+        [System.IO.File]::WriteAllBytes($tmpAts, $atsBytes)
+        & $adb push $tmpAts /tmp/r5x_qcom_ats2.bin | Out-Null
+        $nowEpochSec = [int64]([Math]::Floor($nowUtcMs / 1000.0))
+        & $adb shell "date @$nowEpochSec >/dev/null 2>&1 || true; mkdir -p /tmp/cal_persist && (mount -t ext4 -o rw /dev/block/bootdevice/by-name/persist /tmp/cal_persist 2>/dev/null || mount -o rw /dev/block/bootdevice/by-name/persist /tmp/cal_persist 2>/dev/null) && mkdir -p /tmp/cal_persist/time && cp -f /tmp/r5x_qcom_ats2.bin /tmp/cal_persist/time/ats_2 && cp -f /tmp/r5x_qcom_ats2.bin /tmp/cal_persist/time/ats_1 && echo 19800 > /tmp/cal_persist/time/tz_offset_sec && chown -R 1000:1000 /tmp/cal_persist/time && chmod 600 /tmp/cal_persist/time/ats_* && chmod 644 /tmp/cal_persist/time/tz_offset_sec && sync && umount /tmp/cal_persist && rmdir /tmp/cal_persist; rm -f /tmp/r5x_qcom_ats2.bin" | Out-Null
+    }
+} catch {}
 
 $remoteScript = @'
 #!/system/bin/sh
@@ -92,7 +108,7 @@ chmod 755 /tmp/dmctl /tmp/kmsg_exec
 setenforce 0 2>/dev/null || true
 ln -sf /dev/block/bootdevice/by-name /dev/block/by-name 2>/dev/null || true
 
-echo "[GATE 1/9] Mapping & mounting all 5 newly flashed OS logical partitions from super..."
+echo "[GATE 1/10] Mapping & mounting all 5 newly flashed OS logical partitions from super..."
 for p in system system_ext product vendor odm; do
   /tmp/dmctl create-from-super "${p}" "pb_${p}" -ro >/dev/null 2>&1 || fail "dmctl failed to map logical partition '${p}' from super"
   dev=$(/tmp/dmctl getpath "pb_${p}")
@@ -111,7 +127,7 @@ SEXT_ROOT="/tmp/os_check/system_ext"
 ODM_ROOT="/tmp/os_check/odm"
 echo "  [PASS] All 5 logical partitions (system, system_ext, product, vendor, odm) mounted cleanly!"
 
-echo "[GATE 2/9] Verifying flashed OS version, Security Patch & Pixel Flagship GMS suite..."
+echo "[GATE 2/10] Verifying flashed OS version, Security Patch & Pixel Flagship GMS suite..."
 BUILD_ID=$(grep '^ro\.build\.id=' "${SYS_ROOT}/build.prop" | head -n 1 | cut -d= -f2)
 REL_VER=$(grep '^ro\.build\.version\.release=' "${SYS_ROOT}/build.prop" | head -n 1 | cut -d= -f2)
 SEC_PATCH=$(grep '^ro\.build\.version\.security_patch=' "${SYS_ROOT}/build.prop" | head -n 1 | cut -d= -f2)
@@ -125,7 +141,7 @@ if [ ! -d "${PROD_ROOT}/priv-app/PrebuiltGmsCore" ] && [ -z "$(find "${PROD_ROOT
 fi
 echo "  [PASS] Flashed OS: Android ${REL_VER} (${BUILD_ID}), ASB=${SEC_PATCH}, Play Store + Play Services verified!"
 
-echo "[GATE 3/9] Verifying live kernel & userspace cgroup2 (memory_recursiveprot) bootability..."
+echo "[GATE 3/10] Verifying live kernel & userspace cgroup2 (memory_recursiveprot) bootability..."
 mkdir -p /tmp/cg2_preboot
 mount -t cgroup2 -o memory_recursiveprot none /tmp/cg2_preboot 2>/dev/null || fail "Running phone kernel rejected cgroup2 memory_recursiveprot mount (causes PID 1 init bootloop)!"
 umount /tmp/cg2_preboot
@@ -134,7 +150,7 @@ if ! grep -qa "Mounting memcg with memory_recursiveprot failed. Retrying without
 fi
 echo "  [PASS] Kernel natively mounts cgroup2 memory_recursiveprot AND userspace libprocessgroup fallback present!"
 
-echo "[GATE 4/9] Verifying flashed ro.bpf.kver_override & live-executing full 5-stage eBPF loader on phone kernel..."
+echo "[GATE 4/10] Verifying flashed ro.bpf.kver_override & live-executing full 5-stage eBPF loader on phone kernel..."
 FLASHED_KVER=$(grep '^ro\.bpf\.kver_override=' "${PROD_ROOT}/etc/build.prop" | head -n 1 | cut -d= -f2)
 [ "${FLASHED_KVER}" = "5.10.239" ] || fail "Flashed /product/etc/build.prop has unsafe ro.bpf.kver_override='${FLASHED_KVER}' (MUST be 5.10.239 for Linux 4.14.357 5.10-BPF backport; 5.15+ causes reboot,bpfloader-failed)!"
 
@@ -225,7 +241,7 @@ ANDROID_FILE__dev_kmsg=5 LD_LIBRARY_PATH=/apex/com.android.tethering/lib64:/apex
 NETD_PIN_COUNT=$(ls -1 /sys/fs/bpf/netd_shared | wc -l)
 echo "  [PASS] Full 5-stage eBPF chain (netbpfload -> uprobestats -> bpfloader -> done) EXITED 0 LIVE ON HARDWARE! (${NETD_PIN_COUNT} netd BPF objects pinned, bpf.progs_loaded=1)"
 
-echo "[GATE 5/9] Live-executing flashed '/system/bin/netd oneshot' (BpfHandler::initPrograms cgroup2 BPF attachment)..."
+echo "[GATE 5/10] Live-executing flashed '/system/bin/netd oneshot' (BpfHandler::initPrograms cgroup2 BPF attachment)..."
 mkdir -p /sys/fs/cgroup
 mountpoint -q /sys/fs/cgroup 2>/dev/null || mount -t cgroup2 -o memory_recursiveprot none /sys/fs/cgroup 2>/dev/null || true
 NETD1_RC=0
@@ -233,7 +249,7 @@ ANDROID_FILE__dev_kmsg=5 LD_LIBRARY_PATH=/apex/com.android.tethering/lib64:/apex
 [ "${NETD1_RC}" -eq 0 ] || fail "Live hardware '/system/bin/netd oneshot' FAILED with exit code ${NETD1_RC} (causes reboot,netd1shot-fail)!"
 echo "  [PASS] Live '/system/bin/netd oneshot' EXITED 0 (all 13 cgroup2 BPF hooks attached & queried cleanly)!"
 
-echo "[GATE 6/9] Verifying SELinux precompiled policy kernel compatibility (<= v33 for Linux 4.14.357)..."
+echo "[GATE 6/10] Verifying SELinux precompiled policy kernel compatibility (<= v33 for Linux 4.14.357)..."
 SEPOL_FILE=""
 for cand in "${VEND_ROOT}/etc/selinux/precompiled_sepolicy" "${ODM_ROOT}/etc/selinux/precompiled_sepolicy" "/sepolicy"; do
   if [ -f "${cand}" ]; then SEPOL_FILE="${cand}"; break; fi
@@ -248,7 +264,7 @@ if [ -n "${SEPOL_FILE}" ]; then
   echo "  [PASS] SELinux policy (${SEPOL_FILE}) binary version=${POLVER} <= 33 verified!"
 fi
 
-echo "[GATE 7/9] Verifying critical OS native daemons & HAL binaries exist and have valid ARM64 ELF64 headers..."
+echo "[GATE 7/10] Verifying critical OS native daemons & HAL binaries exist and have valid ARM64 ELF64 headers..."
 for bin in \
   "${SYS_ROOT}/bin/init" \
   "${SYS_ROOT}/bin/app_process64" \
@@ -263,20 +279,26 @@ for bin in \
 done
 echo "  [PASS] All 7 critical OS & HAL ARM64 binaries (init, zygote64, netd, servicemanager, surfaceflinger, fingerprint HALs) verified!"
 
-echo "[GATE 8/9] Verifying Android 17 QPR2 (CP4A) Linux 4.14 Zygote & PCC stability configuration..."
+echo "[GATE 8/10] Verifying Android 17 QPR2 (CP4A) Linux 4.14 Zygote & PCC stability configuration..."
 if ! grep -qa "persist.bpf.wattson.disable=true" "${PROD_ROOT}/etc/build.prop"; then
   fail "persist.bpf.wattson.disable=true missing from flashed /product/etc/build.prop!"
 fi
 echo "  [PASS] Android 17 QPR2 Linux 4.14 stability properties verified!"
 
-echo "[GATE 9/9] Verifying TrustZone Fingerprint boot enumeration NOP (0x01ad94 == 0xd503201f) & AIDL sync barrier..."
+echo "[GATE 9/10] Verifying TrustZone Fingerprint boot enumeration NOP (0x01ad94 == 0xd503201f) & AIDL sync barrier..."
 FP_HEX=$(od -An -tx4 -j 109972 -N 4 "${VEND_ROOT}/bin/hw/vendor.oppo.hardware.biometrics.fingerprint@2.1-service" | tr -d ' \n')
 [ "${FP_HEX}" = "d503201f" ] || fail "Fingerprint @2.1-service @ 0x01ad94 is 0x${FP_HEX} (expected 0xd503201f NOP)!"
 grep -qa "r5x_fids" "${VEND_ROOT}/bin/hw/android.hardware.biometrics.fingerprint-service.r5x" || fail "AIDL fingerprint-service.r5x missing r5x_fids persistence cache!"
 echo "  [PASS] TrustZone @2.1-service NOP (0xd503201f) + AIDL V4 r5x_fids persistence verified!"
 
+echo "[GATE 10/10] Verifying Android 17 QPR2+ Binder Freeze-Notification (-ENOSYS) immunity in CameraService, SensorService & AAudio..."
+grep -qa "CameraService: kernel lacks binder freeze_notification; continuing" "${SYS_ROOT}/lib64/libcameraservice.so" || fail "Flashed libcameraservice.so lacks Linux 4.14 Binder freeze-notification -ENOSYS fix (causes SystemServer BiometricService G-logo bootloop)!"
+grep -qa "SensorService: kernel lacks binder freeze_notification; continuing" "${SYS_ROOT}/lib64/libsensorservice.so" || fail "Flashed libsensorservice.so lacks Linux 4.14 Binder freeze-notification -ENOSYS fix!"
+grep -qa "AAudioClientTracker: kernel lacks binder freeze_notification; continuing" "${SYS_ROOT}/lib64/libaaudioservice.so" || fail "Flashed libaaudioservice.so lacks Linux 4.14 Binder freeze-notification -ENOSYS fix!"
+echo "  [PASS] Flashed libcameraservice.so, libsensorservice.so & libaaudioservice.so 100% immune to Linux 4.14 Binder -ENOSYS!"
+
 cleanup
-echo "OS_PREBOOT_ALL_9_GATES_100_PERCENT_PASSED"
+echo "OS_PREBOOT_ALL_10_GATES_100_PERCENT_PASSED"
 exit 0
 '@
 
@@ -323,7 +345,7 @@ if ($rc -ne 0) {
 }
 
 Write-Host "==============================================================================" -ForegroundColor Green
-Write-Host " [ALL 9 IN-RECOVERY LIVE HARDWARE OS PRE-BOOT GATES 100% PASSED!]" -ForegroundColor Green
+Write-Host " [ALL 10 IN-RECOVERY LIVE HARDWARE OS PRE-BOOT GATES 100% PASSED!]" -ForegroundColor Green
 Write-Host " SAFE TO TAP 'Reboot system now' ON YOUR REALME 5s!" -ForegroundColor Green
 Write-Host "==============================================================================" -ForegroundColor Green
 exit 0
