@@ -292,10 +292,10 @@ grep -qa "r5x_fids" "${VEND_ROOT}/bin/hw/android.hardware.biometrics.fingerprint
 echo "  [PASS] TrustZone @2.1-service NOP (0xd503201f) + AIDL V4 r5x_fids persistence verified!"
 
 echo "[GATE 10/10] Verifying Android 17 QPR2+ Binder Freeze-Notification (-ENOSYS) immunity in CameraService, SensorService & AAudio..."
-grep -qa "CameraService: kernel lacks binder freeze_notification; continuing" "${SYS_ROOT}/lib64/libcameraservice.so" || fail "Flashed libcameraservice.so lacks Linux 4.14 Binder freeze-notification -ENOSYS fix (causes SystemServer BiometricService G-logo bootloop)!"
+grep -qa "CameraService: kernel lacks binder freeze_notification; continuing" "${SYS_ROOT}/bin/cameraserver" || fail "Flashed cameraserver lacks Linux 4.14 Binder freeze-notification -ENOSYS fix (causes SystemServer BiometricService G-logo bootloop)!"
 grep -qa "SensorService: kernel lacks binder freeze_notification; continuing" "${SYS_ROOT}/lib64/libsensorservice.so" || fail "Flashed libsensorservice.so lacks Linux 4.14 Binder freeze-notification -ENOSYS fix!"
-grep -qa "AAudioClientTracker: kernel lacks binder freeze_notification; continuing" "${SYS_ROOT}/lib64/libaaudioservice.so" || fail "Flashed libaaudioservice.so lacks Linux 4.14 Binder freeze-notification -ENOSYS fix!"
-echo "  [PASS] Flashed libcameraservice.so, libsensorservice.so & libaaudioservice.so 100% immune to Linux 4.14 Binder -ENOSYS!"
+grep -qa "AAudioClientTracker: kernel lacks binder freeze_notification; continuing" "${SYS_ROOT}/bin/audioserver" || fail "Flashed audioserver lacks Linux 4.14 Binder freeze-notification -ENOSYS fix!"
+echo "  [PASS] Flashed cameraserver, libsensorservice.so & audioserver 100% immune to Linux 4.14 Binder -ENOSYS!"
 
 cleanup
 echo "OS_PREBOOT_ALL_10_GATES_100_PERCENT_PASSED"

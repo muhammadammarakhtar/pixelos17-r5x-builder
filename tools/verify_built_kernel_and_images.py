@@ -90,17 +90,17 @@ def main() -> int:
         print("[BPF KVER GATE PASSED] product/etc/build.prop sets ro.bpf.kver_override=5.10.239")
 
     # Gate: Android 17 QPR2+ Binder Freeze-Notification (-ENOSYS / -38) Linux 4.14 Immunity
-    freeze_libs = [
-        (prod / "system" / "lib64" / "libcameraservice.so", b"CameraService: kernel lacks binder freeze_notification; continuing"),
+    freeze_bins = [
+        (prod / "system" / "bin" / "cameraserver", b"CameraService: kernel lacks binder freeze_notification; continuing"),
         (prod / "system" / "lib64" / "libsensorservice.so", b"SensorService: kernel lacks binder freeze_notification; continuing"),
-        (prod / "system" / "lib64" / "libaaudioservice.so", b"AAudioClientTracker: kernel lacks binder freeze_notification; continuing"),
+        (prod / "system" / "bin" / "audioserver", b"AAudioClientTracker: kernel lacks binder freeze_notification; continuing"),
     ]
-    for lib_path, marker in freeze_libs:
-        if not lib_path.is_file():
-            fail(f"Missing required system library: {lib_path}")
-        if marker not in lib_path.read_bytes():
-            fail(f"{lib_path.name} missing Linux 4.14 Binder freeze-notification -ENOSYS fallback ({marker.decode()})!")
-    print("[QPR2 BINDER FREEZE GATE PASSED] libcameraservice.so, libsensorservice.so & libaaudioservice.so verified immune to Linux 4.14 -ENOSYS!")
+    for bin_path, marker in freeze_bins:
+        if not bin_path.is_file():
+            fail(f"Missing required system binary/library: {bin_path}")
+        if marker not in bin_path.read_bytes():
+            fail(f"{bin_path.name} missing Linux 4.14 Binder freeze-notification -ENOSYS fallback ({marker.decode()})!")
+    print("[QPR2 BINDER FREEZE GATE PASSED] cameraserver, libsensorservice.so & audioserver verified immune to Linux 4.14 -ENOSYS!")
 
     # Gate: PixelOS Recovery Real-Time Top Telemetry Bar (1 Hz Date/Time exact seconds + Sysfs Battery Telemetry)
     rec_ui_candidates = [
