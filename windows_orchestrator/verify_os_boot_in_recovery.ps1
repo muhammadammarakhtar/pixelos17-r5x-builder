@@ -46,10 +46,13 @@ if ($state -ne "recovery") {
     }
 }
 
-Write-Host "  [1/10] Connected to Realme 5s in Recovery! Elevating ADB to root..." -ForegroundColor Green
-& $adb root | Out-Null
-Start-Sleep -Seconds 2
-while ((Get-AdbState) -ne "recovery") { Start-Sleep -Seconds 1 }
+Write-Host "  [1/10] Connected to Realme 5s in Recovery! Verifying root shell..." -ForegroundColor Green
+$idOut = (& $adb shell "id -u" 2>$null) -join ""
+if ($idOut.Trim() -ne "0") {
+    & $adb root | Out-Null
+    Start-Sleep -Seconds 2
+    while ((Get-AdbState) -ne "recovery") { Start-Sleep -Seconds 1 }
+}
 
 & $adb push $dmctlLocal /tmp/dmctl | Out-Null
 & $adb push $kmsgExecLocal /tmp/kmsg_exec | Out-Null
@@ -288,13 +291,13 @@ echo "  [PASS] Android 17 QPR2 Linux 4.14 stability properties verified!"
 echo "[GATE 9/10] Verifying TrustZone Fingerprint boot enumeration NOP (0x01ad94 == 0xd503201f) & AIDL sync barrier..."
 FP_HEX=$(od -An -tx4 -j 109972 -N 4 "${VEND_ROOT}/bin/hw/vendor.oppo.hardware.biometrics.fingerprint@2.1-service" | tr -d ' \n')
 [ "${FP_HEX}" = "d503201f" ] || fail "Fingerprint @2.1-service @ 0x01ad94 is 0x${FP_HEX} (expected 0xd503201f NOP)!"
-grep -qa "r5x_fids" "${VEND_ROOT}/bin/hw/android.hardware.biometrics.fingerprint-service.r5x" || fail "AIDL fingerprint-service.r5x missing r5x_fids persistence cache!"
-echo "  [PASS] TrustZone @2.1-service NOP (0xd503201f) + AIDL V4 r5x_fids persistence verified!"
+strings "${VEND_ROOT}/bin/hw/android.hardware.biometrics.fingerprint-service.r5x" | grep -qF "enumerate: replaying %zu template(s)" || fail "AIDL fingerprint-service.r5x missing OppoDevice template persistence replay!"
+echo "  [PASS] TrustZone @2.1-service NOP (0xd503201f) + AIDL V4 template persistence replay verified!"
 
 echo "[GATE 10/10] Verifying Android 17 QPR2+ Binder Freeze-Notification (-ENOSYS) immunity in CameraService, SensorService & AAudio..."
-grep -qa "CameraService: kernel lacks binder freeze_notification; continuing" "${SYS_ROOT}/bin/cameraserver" || fail "Flashed cameraserver lacks Linux 4.14 Binder freeze-notification -ENOSYS fix (causes SystemServer BiometricService G-logo bootloop)!"
-grep -qa "SensorService: kernel lacks binder freeze_notification; continuing" "${SYS_ROOT}/lib64/libsensorservice.so" || fail "Flashed libsensorservice.so lacks Linux 4.14 Binder freeze-notification -ENOSYS fix!"
-grep -qa "AAudioClientTracker: kernel lacks binder freeze_notification; continuing" "${SYS_ROOT}/bin/audioserver" || fail "Flashed audioserver lacks Linux 4.14 Binder freeze-notification -ENOSYS fix!"
+strings "${SYS_ROOT}/bin/cameraserver" | grep -qF "CameraService: kernel lacks binder freeze_notification; continuing" || fail "Flashed cameraserver lacks Linux 4.14 Binder freeze-notification -ENOSYS fix (causes SystemServer BiometricService G-logo bootloop)!"
+strings "${SYS_ROOT}/lib64/libsensorservice.so" | grep -qF "SensorService: kernel lacks binder freeze_notification; continuing" || fail "Flashed libsensorservice.so lacks Linux 4.14 Binder freeze-notification -ENOSYS fix!"
+strings "${SYS_ROOT}/bin/audioserver" | grep -qF "AAudioClientTracker: kernel lacks binder freeze_notification; continuing" || fail "Flashed audioserver lacks Linux 4.14 Binder freeze-notification -ENOSYS fix!"
 echo "  [PASS] Flashed cameraserver, libsensorservice.so & audioserver 100% immune to Linux 4.14 Binder -ENOSYS!"
 
 cleanup
