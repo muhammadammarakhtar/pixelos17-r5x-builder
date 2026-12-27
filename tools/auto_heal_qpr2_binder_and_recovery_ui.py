@@ -619,12 +619,31 @@ void ScreenRecoveryUI::ProgressThreadLoop()"""
     print("[AUTO-HEAL RECOVERY UI] Enhanced PixelOS Recovery with 1 Hz Top-Left Date/Time (exact seconds) & Top-Right Real-Time Battery Telemetry!")
 
 
+def heal_cp4a_memory_budget_flag(work_dir: pathlib.Path) -> None:
+    cp4a_dir = work_dir / "vendor/lineage/release/aconfig/cp4a/android.app"
+    if (work_dir / "vendor/lineage/release/aconfig/cp4a").is_dir():
+        cp4a_dir.mkdir(parents=True, exist_ok=True)
+        flag_p = cp4a_dir / "memory_budgets_enabled_flag_values.textproto"
+        content = (
+            "flag_value {\n"
+            '  package: "android.app"\n'
+            '  name: "memory_budgets_enabled"\n'
+            "  state: DISABLED\n"
+            "  permission: READ_ONLY\n"
+            "}\n"
+        )
+        if not flag_p.is_file() or flag_p.read_text(encoding="utf-8") != content:
+            flag_p.write_text(content, encoding="utf-8", newline="\n")
+            print("[AUTO-HEAL CP4A MEMORY BUDGET] Disabled android.app.memory_budgets_enabled for Linux 4.14 Direct Boot stability!")
+
+
 def main() -> int:
     work_dir = pathlib.Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else pathlib.Path.cwd()
     heal_camera_service(work_dir)
     heal_sensor_service(work_dir)
     heal_aaudio_tracker(work_dir)
     heal_recovery_realtime_ui(work_dir)
+    heal_cp4a_memory_budget_flag(work_dir)
     print("[QPR2 BINDER FREEZE & RECOVERY REAL-TIME TELEMETRY GATE 100% PASSED]")
     return 0
 
