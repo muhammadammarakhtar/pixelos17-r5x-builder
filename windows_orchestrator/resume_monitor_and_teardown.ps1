@@ -1,7 +1,6 @@
 $ErrorActionPreference = "Continue"
 $gcloud = "C:\Users\MUHAMMAD_AMMAR\.gemini\antigravity\scratch\gcloud_portable\google-cloud-sdk\bin\gcloud.cmd"
 $proj = "project-4eb0cf4b-67ee-40cb-b5f"
-$billing = "01C154-37C8B1-7903FD"
 $activeZone = "us-central1-a"
 $destDir = "C:\r5x_pixelos17"
 $orchLog = "$destDir\live_orchestrator.log"
@@ -11,7 +10,6 @@ $key = "$HOME\.ssh\gcp_pixelos_ed25519"
 $sshOpts = @("-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR", "-o", "ConnectTimeout=15", "-i", $key)
 
 Remove-Item -Force $finFlag -ErrorAction SilentlyContinue
-$ip = (Get-Content $ipFile -Raw).Trim()
 
 function Log($msg) {
     $line = "[$(Get-Date -Format 'HH:mm:ss')] $msg"
@@ -25,37 +23,125 @@ function Wait-For-LocalInternet {
             $addrs = [System.Net.Dns]::GetHostAddresses("compute.googleapis.com")
             if ($addrs.Count -gt 0) { return }
         } catch {}
-        Log "[Network] Local PC internet/Wi-Fi offline; waiting 20s for PC network to reconnect..."
+        Log "[Network] Local PC Wi-Fi temporarily offline; waiting 20s to reconnect..."
         Start-Sleep -Seconds 20
     }
 }
 
-function Safe-Teardown($zone) {
-    for ($attempt = 1; $attempt -le 20; $attempt++) {
-        Wait-For-LocalInternet
-        Log "[Teardown] Deleting pixelos17-monster VM & disks in zone $zone (attempt $attempt)..."
-        & $gcloud compute instances delete pixelos17-monster --zone=$zone --project=$proj --quiet 2>&1 | ForEach-Object { Log "  $_" }
-        $remVms = (& $gcloud compute instances list --project=$proj --format="value(name)" 2>$null) -join ""
-        $remDisks = & $gcloud compute disks list --project=$proj --format="value(name,zone)" 2>$null
-        foreach ($d in $remDisks) {
-            if ($d -and $d.Trim() -ne "") {
-                $dp = $d.Trim() -split "\s+"
-                Log "[Teardown] Deleting leftover disk $($dp[0]) in $($dp[1])..."
-                & $gcloud compute disks delete $dp[0] --zone=$dp[1] --project=$proj --quiet 2>&1 | Out-Null
-            }
-        }
-        Log "[Teardown] Unlinking GCP Billing Account ($billing) from $proj..."
-        & $gcloud billing projects unlink $proj --quiet 2>&1 | ForEach-Object { Log "  $_" }
-        $bInfo = (& $gcloud billing projects describe $proj 2>&1) -join " | "
-        Log "[Teardown] Verified Billing State: $bInfo"
-        if ($bInfo -match "billingEnabled:\s*false" -and $remVms.Trim() -eq "") {
-            return
-        }
-        Start-Sleep -Seconds 15
+function Stop-PreserveFinishedBuild($zone) {
+    Wait-For-LocalInternet
+    Log "[PRESERVE-BUILD GUARD] STOPPING (NOT deleting!) pixelos17-monster in $zone to drop CPU/RAM cost to INR 0/hr while keeping 100% of progress & ROM artifacts safe on disk!"
+    if ($zone) {
+        & $gcloud compute instances stop pixelos17-monster --zone=$zone --project=$proj --quiet 2>&1 | ForEach-Object { Log "  $_" }
     }
 }
 
-Log "=== Resumed Wi-Fi-Resilient Monitor Attached to pixelos17-monster ($ip) ==="
+function Resolve-Or-Wake-VM {
+    Wait-For-LocalInternet
+    $raw = (& $gcloud compute instances describe pixelos17-monster --zone=$activeZone --project=$proj --format="csv[no-heading](status,networkInterfaces[0].accessConfigs[0].natIP)" 2>$null | Select-Object -First 1)
+    if (-not $raw) {
+        Log "[FATAL] pixelos17-monster instance not found in $activeZone!"
+        exit 1
+    }
+    $parts = $raw.Trim() -split ","
+    $st = $parts[0].Trim()
+    $liveIp = if ($parts.Count -gt 1) { $parts[1].Trim() } else { "" }
+    if ($st -eq "TERMINATED" -or $st -eq "STOPPED" -or $st -eq "STOPPING") {
+        if ($st -eq "STOPPING") {
+            Log "[Wake] pixelos17-monster is STOPPING; waiting 25s before starting..."
+            Start-Sleep -Seconds 25
+        }
+        Log "[Wake] pixelos17-monster was auto-stopped ($st) at INR 0/hr; starting VM to inspect/download..."
+        & $gcloud compute instances start pixelos17-monster --zone=$activeZone --project=$proj --quiet 2>&1 | ForEach-Object { Log "  $_" }
+        Start-Sleep -Seconds 15
+        $raw = (& $gcloud compute instances describe pixelos17-monster --zone=$activeZone --project=$proj --format="csv[no-heading](status,networkInterfaces[0].accessConfigs[0].natIP)" 2>$null | Select-Object -First 1)
+        $parts = $raw.Trim() -split ","
+        $liveIp = if ($parts.Count -gt 1) { $parts[1].Trim() } else { "" }
+    }
+    if ($liveIp -match "^\d+\.\d+\.\d+\.\d+$") {
+        Set-Content -Path $ipFile -Value $liveIp -NoNewline -Encoding Ascii
+        return $liveIp
+    }
+    return (Get-Content $ipFile -Raw -ErrorAction SilentlyContinue).Trim()
+}
+
+function Download-VerifiedFile($remoteIp, $zone, $remotePath, $localPath, $expectedSha, $remoteMB) {
+    $fileName = [System.IO.Path]::GetFileName($localPath)
+    if (Test-Path $localPath) {
+        Move-Item -Force $localPath "$localPath.prev_bak" -ErrorAction SilentlyContinue
+    }
+    for ($attempt = 1; $attempt -le 6; $attempt++) {
+        Wait-For-LocalInternet
+        Remove-Item -Force $localPath -ErrorAction SilentlyContinue
+        Log "[Download] Downloading $fileName ($remoteMB MB, attempt $attempt via direct scp.exe)..."
+
+        $stopEvent = [System.Threading.ManualResetEventSlim]::new($false)
+        $rs = [powershell]::Create().AddScript({
+            param($lp, $rmb, $ol, $se)
+            while (-not $se.IsSet) {
+                Start-Sleep -Seconds 5
+                if ($se.IsSet) { break }
+                if (Test-Path $lp) {
+                    $len = (Get-Item $lp -ErrorAction SilentlyContinue).Length
+                    $cmb = [math]::Round($len / 1MB, 1)
+                    $pct = [math]::Min(99.9, [math]::Round(($cmb / $rmb) * 100.0, 1))
+                    $msg = "[$(Get-Date -Format 'HH:mm:ss')]   -> Progress: $cmb MB / $rmb MB ($pct%)"
+                    Add-Content -Path $ol -Value $msg -Encoding UTF8 -ErrorAction SilentlyContinue
+                }
+            }
+        }).AddArgument($localPath).AddArgument($remoteMB).AddArgument($orchLog).AddArgument($stopEvent)
+        $asyncHandle = $rs.BeginInvoke()
+
+        try {
+            & scp.exe @sshOpts "ammar_gcp_pixelos@${remoteIp}:${remotePath}" "$localPath"
+            $scpExit = $LASTEXITCODE
+        } finally {
+            $stopEvent.Set()
+            try { $rs.EndInvoke($asyncHandle) | Out-Null } catch {}
+            $rs.Dispose()
+            $stopEvent.Dispose()
+        }
+
+        if (($scpExit -ne 0 -or -not (Test-Path $localPath)) -and $zone) {
+            Log "[Download] Direct scp exit=$scpExit; trying gcloud compute scp fallback..."
+            & $gcloud compute scp --zone=$zone --project=$proj "ammar_gcp_pixelos@pixelos17-monster:${remotePath}" "$localPath" --quiet
+        }
+
+        if (Test-Path $localPath) {
+            Log "[Verify] Computing SHA-256 of $fileName via .NET SHA256..."
+            $actualHash = ""
+            try {
+                $shaObj = [System.Security.Cryptography.SHA256]::Create()
+                $fs = [System.IO.File]::OpenRead($localPath)
+                try {
+                    $hashBytes = $shaObj.ComputeHash($fs)
+                    $actualHash = ([BitConverter]::ToString($hashBytes) -replace "-", "").ToLower()
+                } finally {
+                    $fs.Dispose()
+                    $shaObj.Dispose()
+                }
+            } catch {
+                Log "[Verify] Exception hashing ${localPath}: $_"
+            }
+            $expClean = if ($expectedSha) { ([string]$expectedSha).Trim().ToLower() } else { "" }
+            if ($actualHash -and $expClean -and ($actualHash -eq $expClean)) {
+                Log "[Verify] 100% SHA-256 MATCH: $fileName = $actualHash"
+                Remove-Item -Force "$localPath.prev_bak" -ErrorAction SilentlyContinue
+                return $true
+            } else {
+                Log "[Verify] Hash mismatch for ${fileName}: expected '$expClean', got '$actualHash'"
+            }
+        }
+        Start-Sleep -Seconds 10
+    }
+    if (Test-Path "$localPath.prev_bak") {
+        Move-Item -Force "$localPath.prev_bak" $localPath -ErrorAction SilentlyContinue
+    }
+    return $false
+}
+
+$ip = Resolve-Or-Wake-VM
+Log "=== Resumed Preserve-On-Stop Monitor Attached to pixelos17-monster ($ip) ==="
 
 $sshFailCount = 0
 while ($true) {
@@ -71,7 +157,6 @@ while ($true) {
 
     $statusOut = & ssh.exe -n @sshOpts "ammar_gcp_pixelos@$ip" "if grep -q 'BUILD_COMPLETE_MARKER_SUCCESS' ~/pixelos17_build.log 2>/dev/null; then echo 'STATE:COMPLETE'; elif tmux has-session -t pos17 2>/dev/null; then echo 'STATE:RUNNING'; tail -n 1 ~/pixelos17_build.log 2>/dev/null; cat ~/credit_watchdog.status 2>/dev/null; else echo 'STATE:FAILED'; tail -n 100 ~/pixelos17_build.log 2>/dev/null; fi"
     if ($LASTEXITCODE -ne 0) {
-        # Re-check local internet right after SSH failure so switching adapters isn't miscounted!
         $stillOnline = $false
         try {
             if ([System.Net.Dns]::GetHostAddresses("compute.googleapis.com").Count -gt 0) { $stillOnline = $true }
@@ -83,10 +168,13 @@ while ($true) {
         }
         $sshFailCount++
         Log "[Monitor] Transient SSH check failure #$sshFailCount (PC online)"
+        if ($sshFailCount -eq 3) {
+            $ip = Resolve-Or-Wake-VM
+        }
         if ($sshFailCount -ge 20) {
-            Log "[FATAL] SSH failed 20 consecutive times while PC online! Tearing down safely..."
-            Set-Content -Path $finFlag -Value "FAILED" -Encoding Ascii
-            Safe-Teardown $activeZone
+            Log "[FATAL] SSH failed 20 consecutive times while PC online! Stopping VM (preserving 100% of build on disk)..."
+            Set-Content -Path $finFlag -Value "STOPPED_PRESERVED_SSH_LOSS" -Encoding Ascii
+            Stop-PreserveFinishedBuild $activeZone
             exit 2
         }
         Start-Sleep -Seconds 30
@@ -99,10 +187,8 @@ while ($true) {
         break
     }
     if ($joined -match "STATE:FAILED") {
-        Log "[FATAL] Build session exited without BUILD_COMPLETE_MARKER_SUCCESS! Last log lines:"
+        Log "[AUTO-HEAL WAKEUP] Build session hit an error while PC online! Keeping VM warm & 100% data preserved and waking agent immediately to fix & resume:"
         $statusOut | ForEach-Object { Log "  $_" }
-        Set-Content -Path $finFlag -Value "FAILED" -Encoding Ascii
-        Safe-Teardown $activeZone
         exit 3
     }
     $progressLine = ($statusOut | Where-Object { $_ -notmatch "^STATE:" } | Select-Object -First 2) -join " | "
@@ -112,19 +198,19 @@ while ($true) {
 
 Set-Content -Path $finFlag -Value "COMPLETE" -Encoding Ascii
 Wait-For-LocalInternet
-$prodOut = "/mnt/srcdisk/pixelos17/out/target/product/r5x"
+$prodOut = (& ssh.exe -n @sshOpts "ammar_gcp_pixelos@$ip" "if [ -f /ssd_out/target/product/r5x/SHA256SUMS.txt ]; then echo /ssd_out/target/product/r5x; else echo /mnt/srcdisk/pixelos17/out/target/product/r5x; fi").Trim()
 $finalWatchdog = (& ssh.exe -n @sshOpts "ammar_gcp_pixelos@$ip" "cat ~/credit_watchdog.status 2>/dev/null") -join " "
-Log "[Download] Final Credit Watchdog: $finalWatchdog"
+Log "[Download] Output Dir: $prodOut | Final Credit Watchdog: $finalWatchdog"
 
-for ($sTry = 1; $sTry -le 5; $sTry++) {
+for ($sTry = 1; $sTry -le 6; $sTry++) {
     Wait-For-LocalInternet
     & scp.exe @sshOpts "ammar_gcp_pixelos@${ip}:${prodOut}/SHA256SUMS.txt" "$destDir\SHA256SUMS.txt"
     if ($LASTEXITCODE -eq 0 -and (Test-Path "$destDir\SHA256SUMS.txt")) { break }
     Start-Sleep -Seconds 10
 }
 if (-not (Test-Path "$destDir\SHA256SUMS.txt")) {
-    Log "[FATAL] Failed to fetch SHA256SUMS.txt!"
-    Safe-Teardown $activeZone
+    Log "[FATAL] Failed to fetch SHA256SUMS.txt after completed build! Stopping VM (preserving finished ROM on disk)..."
+    Stop-PreserveFinishedBuild $activeZone
     exit 4
 }
 
@@ -134,58 +220,38 @@ foreach ($line in $sumLines) {
     $expectedHash = $parts[0].ToLower()
     $fileName = $parts[1].Trim()
     $localPath = Join-Path $destDir $fileName
-    if (Test-Path $localPath) {
-        Copy-Item -Force $localPath "$localPath.prev_bak" -ErrorAction SilentlyContinue
-    }
     $remoteBytesRaw = (& ssh.exe -n @sshOpts "ammar_gcp_pixelos@$ip" "stat -c %s ${prodOut}/${fileName} 2>/dev/null").Trim()
     $remoteMB = if ($remoteBytesRaw -match "^\d+$") { [math]::Max(0.1, [math]::Round([double]$remoteBytesRaw / 1MB, 1)) } else { 100.0 }
 
-    $verified = $false
-    for ($attempt = 1; $attempt -le 6; $attempt++) {
-        Wait-For-LocalInternet
-        Log "[Download] Downloading $fileName ($remoteMB MB, attempt $attempt)..."
-        $scpJob = Start-Process -FilePath "scp.exe" -ArgumentList ($sshOpts + @("ammar_gcp_pixelos@${ip}:${prodOut}/${fileName}", $localPath)) -NoNewWindow -PassThru
-        while (-not $scpJob.HasExited) {
-            if (Test-Path $localPath) {
-                $curMB = [math]::Round((Get-Item $localPath -ErrorAction SilentlyContinue).Length / 1MB, 1)
-                $pct = [math]::Min(99.9, [math]::Round(($curMB / $remoteMB) * 100.0, 1))
-                Log "  -> Progress: $curMB MB / $remoteMB MB ($pct%)"
-            }
-            Start-Sleep -Seconds 5
-        }
-        if ($scpJob.ExitCode -eq 0 -and (Test-Path $localPath)) {
-            Log "[Verify] Computing SHA-256 of $fileName..."
-            $actualHash = (Get-FileHash -Path $localPath -Algorithm SHA256).Hash.ToLower()
-            if ($actualHash -eq $expectedHash) {
-                Log "[Verify] 100% SHA-256 MATCH: $fileName = $actualHash"
-                Remove-Item -Force "$localPath.prev_bak" -ErrorAction SilentlyContinue
-                $verified = $true
-                break
-            } else {
-                Log "[Verify] Hash mismatch for ${fileName}: expected $expectedHash, got $actualHash"
-            }
-        }
-        Start-Sleep -Seconds 10
-    }
-    if (-not $verified) {
-        Log "[FATAL] Could not verify $fileName after 6 download attempts!"
-        Safe-Teardown $activeZone
+    if (-not (Download-VerifiedFile $ip $activeZone "${prodOut}/${fileName}" $localPath $expectedHash $remoteMB)) {
+        Log "[FATAL] Could not download & verify $fileName after 6 attempts + gcloud fallback! Stopping VM (preserving finished ROM on disk)..."
+        Stop-PreserveFinishedBuild $activeZone
         exit 5
     }
 }
 
-Safe-Teardown $activeZone
+# STRICT USER RULE: STOP VM (INR 0/hr compute cost; DO NOT delete VM/disks yet!) until user successfully flashes via adb sideload!
+Stop-PreserveFinishedBuild $activeZone
 
-$newRom = ($sumLines | ForEach-Object { ($_ -split "\s+", 2)[1].Trim() } | Where-Object { $_ -like "PixelOS_r5x-17.0-*.zip" -and $_ -notlike "*Recovery-Sideload*" } | Select-Object -First 1)
+$newRom = ($sumLines | ForEach-Object { ($_ -split "\s+", 2)[1].Trim() } | Where-Object { $_ -like "PixelOS_r5x-*.zip" -and $_ -notlike "*Recovery-Sideload*" } | Select-Object -First 1)
 foreach ($batName in @("FLASH_FIXED_PIXELOS17.bat", "UPGRADE_KEEP_DATA_PIXELOS17.bat")) {
     $batPath = Join-Path $destDir $batName
     if ($newRom -and (Test-Path $batPath)) {
         $bat = Get-Content $batPath -Raw
-        $bat = [regex]::Replace($bat, 'PixelOS_r5x-17\.0-\d{8}-\d{4}\.zip', $newRom)
+        $bat = [regex]::Replace($bat, 'PixelOS_r5x-\d+\.\d+-\d{8}-\d{4}\.zip', $newRom)
         Set-Content -Path $batPath -Value $bat -Encoding Ascii
         Log "[FlashScript] Updated $batName to $newRom"
     }
 }
 
 Log "=== ALL_CLOUD_WORK_AND_TEARDOWN_100_PERCENT_COMPLETE ==="
+$preFlashGate = "C:\Users\MUHAMMAD_AMMAR\.gemini\antigravity\scratch\pixelos17-r5x-builder\windows_orchestrator\verify_kernel_and_boot_preflash.ps1"
+if (Test-Path $preFlashGate) {
+    Copy-Item -Force $preFlashGate "$destDir\verify_kernel_and_boot_preflash.ps1"
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$destDir\verify_kernel_and_boot_preflash.ps1" $destDir 2>&1 | ForEach-Object { Log "  $_" }
+    if ($LASTEXITCODE -ne 0) {
+        Log "[FATAL] Pre-flash full kernel & bootimage security gate failed! Blocking flash!"
+        exit 6
+    }
+}
 Log "Verified ROM ready at: $destDir\$newRom"
