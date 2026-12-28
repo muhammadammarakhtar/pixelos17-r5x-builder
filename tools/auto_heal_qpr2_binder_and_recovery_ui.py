@@ -191,9 +191,84 @@ def heal_recovery_realtime_ui(work_dir: pathlib.Path) -> None:
         print("[AUTO-HEAL RECOVERY UI] Updated screen_ui.h with real-time telemetry fields.")
 
     cpp = cpp_p.read_text(encoding="utf-8")
-    ui_marker = "R5X_REALTIME_TOP_TELEMETRY_V1"
+    ui_marker = "R5X_REALTIME_TOP_TELEMETRY_V2"
     if ui_marker in cpp:
-        print("[RECOVERY UI GATE] screen_ui.cpp real-time top telemetry bar already active.")
+        print("[RECOVERY UI GATE] screen_ui.cpp real-time V2 top telemetry bar already active.")
+        return
+
+    # Upgrade V1 -> V2 in-place if workspace already had V1 applied
+    if "R5X_REALTIME_TOP_TELEMETRY_V1" in cpp:
+        old_fn_m = re.search(
+            r"bool ReadRealtimeSysfsBattery\(int32_t\* cap_out, bool\* chg_out, std::string\* telem_out\) \{.*?\n\}\n\}  // namespace",
+            cpp,
+            flags=re.S,
+        )
+        if not old_fn_m:
+            fail("Could not match V1 ReadRealtimeSysfsBattery for V2 upgrade in screen_ui.cpp!")
+        v2_fn = """bool ReadRealtimeSysfsBattery(int32_t* cap_out, bool* chg_out, std::string* telem_out) {
+  // R5X_REALTIME_TOP_TELEMETRY_V2
+  // Query live hardware QG fuel-gauge & Oppo battery capacity (triggers qg_standalone_poll_soc live Coulomb+OCV update in Recovery!)
+  int64_t bms_cap = -1, batt_cap = -1;
+  bool has_bms = ReadSysfsInt64("/sys/class/power_supply/bms/real_capacity", &bms_cap) ||
+                 ReadSysfsInt64("/sys/class/power_supply/bms/capacity", &bms_cap);
+  bool has_batt = ReadSysfsInt64("/sys/class/power_supply/battery/capacity", &batt_cap);
+  if (!has_bms && !has_batt) {
+    return false;
+  }
+  int64_t cap = has_batt ? batt_cap : bms_cap;
+  if (has_bms && bms_cap >= 0 && bms_cap <= 100) {
+    cap = bms_cap;
+  }
+  if (cap < 0) cap = 0;
+  if (cap > 100) cap = 100;
+  *cap_out = static_cast<int32_t>(cap);
+
+  std::string status_str;
+  if (android::base::ReadFileToString("/sys/class/power_supply/battery/status", &status_str)) {
+    status_str = android::base::Trim(status_str);
+  }
+  int64_t pc_on = 0, usb_on = 0, ac_on = 0, usb_pres = 0;
+  ReadSysfsInt64("/sys/class/power_supply/pc_port/online", &pc_on);
+  ReadSysfsInt64("/sys/class/power_supply/usb/online", &usb_on);
+  ReadSysfsInt64("/sys/class/power_supply/usb/present", &usb_pres);
+  ReadSysfsInt64("/sys/class/power_supply/ac/online", &ac_on);
+  bool any_plugged = (pc_on > 0 || usb_on > 0 || usb_pres > 0 || ac_on > 0);
+  bool is_full = (status_str == "Full") || (*cap_out >= 100 && any_plugged && status_str != "Discharging");
+  bool is_chg = (status_str == "Charging") ||
+                (!is_full && status_str != "Discharging" && any_plugged);
+  *chg_out = is_chg || (is_full && any_plugged);
+
+  const char* state_tag = is_full ? "FULL" : (*chg_out ? "CHG" : "BAT");
+  int64_t v_uv = 0, t_tenths = 0, i_bms_ua = 0;
+  bool has_v = (ReadSysfsInt64("/sys/class/power_supply/bms/voltage_now", &v_uv) && v_uv > 100000) ||
+               (ReadSysfsInt64("/sys/class/power_supply/battery/voltage_now", &v_uv) && v_uv > 100000);
+  bool has_t = ReadSysfsInt64("/sys/class/power_supply/bms/temp", &t_tenths) ||
+               ReadSysfsInt64("/sys/class/power_supply/battery/temp", &t_tenths);
+  bool has_i = ReadSysfsInt64("/sys/class/power_supply/bms/current_now", &i_bms_ua);
+
+  if (has_v && has_t && has_i) {
+    double volts = static_cast<double>(v_uv) / 1000000.0;
+    int temp_c = static_cast<int>((t_tenths + (t_tenths >= 0 ? 5 : -5)) / 10);
+    // In qpnp-qg, negative current_now (uA) means charging into the battery (+mA)
+    int ma_net = static_cast<int>((-i_bms_ua) / 1000);
+    *telem_out = android::base::StringPrintf("%d%% %s %+dmA %.2fV %dC", *cap_out, state_tag, ma_net, volts, temp_c);
+  } else if (has_v && has_t) {
+    double volts = static_cast<double>(v_uv) / 1000000.0;
+    int temp_c = static_cast<int>((t_tenths + (t_tenths >= 0 ? 5 : -5)) / 10);
+    *telem_out = android::base::StringPrintf("%d%% %s %.2fV %dC", *cap_out, state_tag, volts, temp_c);
+  } else if (has_v) {
+    double volts = static_cast<double>(v_uv) / 1000000.0;
+    *telem_out = android::base::StringPrintf("%d%% %s %.2fV", *cap_out, state_tag, volts);
+  } else {
+    *telem_out = android::base::StringPrintf("%d%% %s", *cap_out, state_tag);
+  }
+  return true;
+}
+}  // namespace"""
+        cpp = cpp[: old_fn_m.start()] + v2_fn + cpp[old_fn_m.end() :]
+        cpp = cpp.replace("R5X_REALTIME_TOP_TELEMETRY_V1", "R5X_REALTIME_TOP_TELEMETRY_V2")
+        cpp_p.write_text(cpp, encoding="utf-8", newline="\n")
+        print("[AUTO-HEAL RECOVERY UI] Upgraded screen_ui.cpp V1 -> V2 live Coulomb+OCV battery % & mA telemetry!")
         return
 
     # 1. Add <sys/mount.h> and <android-base/file.h>
@@ -209,7 +284,7 @@ def heal_recovery_realtime_ui(work_dir: pathlib.Path) -> None:
     # 2. Inject real-time Qualcomm persist RTC wall-clock sync + direct sysfs battery telemetry helpers
     helpers = """
 namespace {
-// R5X_REALTIME_TOP_TELEMETRY_V1
+// R5X_REALTIME_TOP_TELEMETRY_V2
 constexpr int kTopTelemetryPadY = 20;
 constexpr int kTopTelemetryExtraH = 34;
 
@@ -305,10 +380,17 @@ std::string FormatCurrentDateTimeExactSeconds(int32_t tz_offset_sec) {
 }
 
 bool ReadRealtimeSysfsBattery(int32_t* cap_out, bool* chg_out, std::string* telem_out) {
-  int64_t cap = -1;
-  if (!ReadSysfsInt64("/sys/class/power_supply/battery/capacity", &cap) &&
-      !ReadSysfsInt64("/sys/class/power_supply/bms/capacity", &cap)) {
+  // R5X_REALTIME_TOP_TELEMETRY_V2
+  int64_t bms_cap = -1, batt_cap = -1;
+  bool has_bms = ReadSysfsInt64("/sys/class/power_supply/bms/real_capacity", &bms_cap) ||
+                 ReadSysfsInt64("/sys/class/power_supply/bms/capacity", &bms_cap);
+  bool has_batt = ReadSysfsInt64("/sys/class/power_supply/battery/capacity", &batt_cap);
+  if (!has_bms && !has_batt) {
     return false;
+  }
+  int64_t cap = has_batt ? batt_cap : bms_cap;
+  if (has_bms && bms_cap >= 0 && bms_cap <= 100) {
+    cap = bms_cap;
   }
   if (cap < 0) cap = 0;
   if (cap > 100) cap = 100;
@@ -318,22 +400,31 @@ bool ReadRealtimeSysfsBattery(int32_t* cap_out, bool* chg_out, std::string* tele
   if (android::base::ReadFileToString("/sys/class/power_supply/battery/status", &status_str)) {
     status_str = android::base::Trim(status_str);
   }
-  int64_t pc_on = 0, usb_on = 0, ac_on = 0;
+  int64_t pc_on = 0, usb_on = 0, ac_on = 0, usb_pres = 0;
   ReadSysfsInt64("/sys/class/power_supply/pc_port/online", &pc_on);
   ReadSysfsInt64("/sys/class/power_supply/usb/online", &usb_on);
+  ReadSysfsInt64("/sys/class/power_supply/usb/present", &usb_pres);
   ReadSysfsInt64("/sys/class/power_supply/ac/online", &ac_on);
-  bool any_plugged = (pc_on > 0 || usb_on > 0 || ac_on > 0);
-  bool is_full = (status_str == "Full");
+  bool any_plugged = (pc_on > 0 || usb_on > 0 || usb_pres > 0 || ac_on > 0);
+  bool is_full = (status_str == "Full") || (*cap_out >= 100 && any_plugged && status_str != "Discharging");
   bool is_chg = (status_str == "Charging") ||
                 (!is_full && status_str != "Discharging" && any_plugged);
   *chg_out = is_chg || (is_full && any_plugged);
 
   const char* state_tag = is_full ? "FULL" : (*chg_out ? "CHG" : "BAT");
-  int64_t v_uv = 0, t_tenths = 0;
-  bool has_v = ReadSysfsInt64("/sys/class/power_supply/battery/voltage_now", &v_uv) && v_uv > 100000;
-  bool has_t = ReadSysfsInt64("/sys/class/power_supply/battery/temp", &t_tenths);
+  int64_t v_uv = 0, t_tenths = 0, i_bms_ua = 0;
+  bool has_v = (ReadSysfsInt64("/sys/class/power_supply/bms/voltage_now", &v_uv) && v_uv > 100000) ||
+               (ReadSysfsInt64("/sys/class/power_supply/battery/voltage_now", &v_uv) && v_uv > 100000);
+  bool has_t = ReadSysfsInt64("/sys/class/power_supply/bms/temp", &t_tenths) ||
+               ReadSysfsInt64("/sys/class/power_supply/battery/temp", &t_tenths);
+  bool has_i = ReadSysfsInt64("/sys/class/power_supply/bms/current_now", &i_bms_ua);
 
-  if (has_v && has_t) {
+  if (has_v && has_t && has_i) {
+    double volts = static_cast<double>(v_uv) / 1000000.0;
+    int temp_c = static_cast<int>((t_tenths + (t_tenths >= 0 ? 5 : -5)) / 10);
+    int ma_net = static_cast<int>((-i_bms_ua) / 1000);
+    *telem_out = android::base::StringPrintf("%d%% %s %+dmA %.2fV %dC", *cap_out, state_tag, ma_net, volts, temp_c);
+  } else if (has_v && has_t) {
     double volts = static_cast<double>(v_uv) / 1000000.0;
     int temp_c = static_cast<int>((t_tenths + (t_tenths >= 0 ? 5 : -5)) / 10);
     *telem_out = android::base::StringPrintf("%d%% %s %.2fV %dC", *cap_out, state_tag, volts, temp_c);

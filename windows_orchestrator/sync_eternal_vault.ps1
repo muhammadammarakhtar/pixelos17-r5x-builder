@@ -1,4 +1,4 @@
-﻿# ==============================================================================
+# ==============================================================================
 # sync_eternal_vault.ps1
 # Synchronizes a 100% complete, PC-reset-proof disaster-recovery backup into
 # the user's STRICTLY PRIVATE GitHub repositories:

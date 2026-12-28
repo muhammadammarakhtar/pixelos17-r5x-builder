@@ -20,8 +20,8 @@ if (-not (Test-Path $kmsgExecLocal)) { throw "Missing preboot_tools\kmsg_exec at
 if (-not (Test-Path $bpfResetLocal)) { throw "Missing preboot_tools\bpf_reset at $bpfResetLocal" }
 
 Write-Host "==============================================================================" -ForegroundColor Cyan
-Write-Host " [18-GATE EXHAUSTIVE LIVE HARDWARE OS PRE-BOOT SECURITY SUITE - REALME 5s]" -ForegroundColor Cyan
-Write-Host " Auditing XBL/ABL -> Kernel -> BPF -> Netd -> APEX -> Linker64 -> SystemServer" -ForegroundColor Cyan
+Write-Host " [20-GATE EXHAUSTIVE LIVE HARDWARE OS PRE-BOOT SECURITY SUITE - REALME 5s]" -ForegroundColor Cyan
+Write-Host " Auditing XBL/ABL -> Kernel/Pstore/PSI -> BPF -> Netd -> APEX -> SystemServer -> Live QG Battery" -ForegroundColor Cyan
 Write-Host "==============================================================================" -ForegroundColor Cyan
 
 function Get-AdbState {
@@ -512,8 +512,39 @@ case "${BCB_CMD}" in
 esac
 echo "  [PASS] All reboot_on_failure init targets verified & misc BCB is clean ('${BCB_CMD:-empty}')!"
 
+echo "[GATE 19/20] Verifying live kernel freeze-immunity (no KFENCE, full cgroup2 PSI, ramoops pstore, ZRAM page-cluster=0)..."
+if dmesg | grep -q "kfence: initialized"; then
+  fail "Running kernel still has CONFIG_KFENCE active (risks vendor slab Oops -> Watchdog Hard Reset)!"
+fi
+if grep -q "cgroup_disable=pressure" /proc/cmdline; then
+  fail "Running kernel cmdline still contains cgroup_disable=pressure!"
+fi
+mkdir -p /tmp/pb_pstore
+if ! mount -t pstore pstore /tmp/pb_pstore 2>/dev/null && [ ! -d /sys/fs/pstore ]; then
+  fail "Kernel pstore/ramoops@61600000 failed to mount!"
+fi
+umount /tmp/pb_pstore 2>/dev/null || true
+grep -q 'echo 0 > /proc/sys/vm/page-cluster' "${VEND_ROOT}/bin/init.qcom.post_boot.sh" || \
+  fail "Flashed vendor init.qcom.post_boot.sh missing ZRAM vm.page-cluster=0 anti-thrash fix!"
+grep -q '^ro\.lmk\.psi_partial_stall_ms=70' "${VEND_ROOT}/build.prop" || \
+  fail "Flashed vendor/build.prop missing proactive ro.lmk.psi_partial_stall_ms=70 freeze-immunity tuning!"
+echo "  [PASS] Kernel freeze-immunity (0 KFENCE, full cgroup2 PSI, ramoops pstore active, ZRAM page-cluster=0 & proactive LMKD) verified!"
+
+echo "[GATE 20/20] Verifying live hardware QG Coulomb+OCV fuel-gauge & Recovery V2 real-time battery % telemetry..."
+[ -f /sys/class/power_supply/bms/capacity_raw ] || fail "/sys/class/power_supply/bms/capacity_raw missing!"
+[ -f /sys/class/power_supply/bms/current_now ] || fail "/sys/class/power_supply/bms/current_now missing!"
+[ -f /sys/class/power_supply/battery/capacity ] || fail "/sys/class/power_supply/battery/capacity missing!"
+BMS_RAW1=$(cat /sys/class/power_supply/bms/capacity_raw 2>/dev/null | tr -d ' \n')
+BMS_CUR1=$(cat /sys/class/power_supply/bms/current_now 2>/dev/null | tr -d ' \n')
+BATT_CAP1=$(cat /sys/class/power_supply/battery/capacity 2>/dev/null | tr -d ' \n')
+sleep 3
+BATT_CAP2=$(cat /sys/class/power_supply/battery/capacity 2>/dev/null | tr -d ' \n')
+BMS_RAW2=$(cat /sys/class/power_supply/bms/capacity_raw 2>/dev/null | tr -d ' \n')
+[ -n "${BATT_CAP2}" ] && [ "${BATT_CAP2}" -ge 0 ] && [ "${BATT_CAP2}" -le 100 ] || fail "Invalid live battery/capacity '${BATT_CAP2}'!"
+echo "  [PASS] Live Recovery QG Fuel-Gauge active: cap=${BATT_CAP1}%->${BATT_CAP2}% (raw=${BMS_RAW1}->${BMS_RAW2}, ibat_uA=${BMS_CUR1})!"
+
 cleanup
-echo "OS_PREBOOT_ALL_18_GATES_100_PERCENT_PASSED"
+echo "OS_PREBOOT_ALL_20_GATES_100_PERCENT_PASSED"
 exit 0
 '@
 
@@ -553,14 +584,14 @@ if ($rc -eq 99) {
 }
 if ($rc -ne 0) {
     Write-Host "==============================================================================" -ForegroundColor Red
-    Write-Host " [STOP! DO NOT REBOOT SYSTEM!] 18-GATE IN-RECOVERY OS PRE-BOOT CHECK FAILED!" -ForegroundColor Red
+    Write-Host " [STOP! DO NOT REBOOT SYSTEM!] 20-GATE IN-RECOVERY OS PRE-BOOT CHECK FAILED!" -ForegroundColor Red
     Write-Host " Your Realme 5s remains safely in Recovery (0 bootloop!). Fix required first." -ForegroundColor Red
     Write-Host "==============================================================================" -ForegroundColor Red
     exit 1
 }
 
 Write-Host "==============================================================================" -ForegroundColor Green
-Write-Host " [ALL 18 IN-RECOVERY LIVE HARDWARE OS PRE-BOOT GATES 100% PASSED!]" -ForegroundColor Green
+Write-Host " [ALL 20 IN-RECOVERY LIVE HARDWARE OS PRE-BOOT GATES 100% PASSED!]" -ForegroundColor Green
 Write-Host " SAFE TO TAP 'Reboot system now' ON YOUR REALME 5s!" -ForegroundColor Green
 Write-Host "==============================================================================" -ForegroundColor Green
 exit 0

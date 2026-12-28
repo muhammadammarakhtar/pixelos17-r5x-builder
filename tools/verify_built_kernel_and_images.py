@@ -59,7 +59,13 @@ def check_boot_img(path: pathlib.Path, expect_rec_dtbo: bool) -> str:
         fail(f"{path.name}: Unsafe kernel compiler (must be r563880c Clang 21.0.0): {banner}")
     if b"memory_recursiveprot\x00" not in raw_k:
         fail(f"{path.name}: Decompressed kernel missing cgroup2 'memory_recursiveprot' support (causes Android 17 QPR2+ PID-1 bootloop)!")
-    print(f"[KERNEL IMAGE GATE PASSED] {path.name}: ARMd + TRINKET DTB + AVBf + cgroup2_recursiveprot + {banner}")
+    if b"kfence: initialized" in raw_k:
+        fail(f"{path.name}: Decompressed kernel still contains CONFIG_KFENCE (causes 4.14 vendor driver Oops -> Watchdog Hard Reset)!")
+    if b"attached 0x%lx@0x%llx, ecc: %d/%d" not in raw_k:
+        fail(f"{path.name}: Decompressed kernel missing CONFIG_PSTORE_RAM / ramoops driver!")
+    if b"cgroup_disable=pressure" in raw_k:
+        fail(f"{path.name}: Decompressed kernel still embeds cgroup_disable=pressure in CONFIG_CMDLINE!")
+    print(f"[KERNEL IMAGE GATE PASSED] {path.name}: ARMd + TRINKET DTB + AVBf + cgroup2_recursiveprot + pstore_ramoops + no_kfence + full_psi + {banner}")
     return banner
 
 
@@ -111,12 +117,12 @@ def main() -> int:
     for rc_p in rec_ui_candidates:
         if rc_p.is_file():
             rb = rc_p.read_bytes()
-            if b"/sys/class/power_supply/battery/capacity" in rb and b"%Y-%m-%d %H:%M:%S" in rb:
+            if b"/sys/class/power_supply/bms/current_now" in rb and b"%d%% %s %+dmA %.2fV %dC" in rb and b"%Y-%m-%d %H:%M:%S" in rb:
                 rec_ui_ok = True
                 break
     if not rec_ui_ok:
-        fail("Recovery UI binary missing real-time 1 Hz sysfs battery telemetry & exact-second YYYY-MM-DD HH:MM:SS clock!")
-    print("[RECOVERY REAL-TIME TELEMETRY GATE PASSED] Top-Left YYYY-MM-DD HH:MM:SS + Top-Right Real-Time Battery Telemetry verified!")
+        fail("Recovery UI binary missing V2 real-time 1 Hz live Coulomb+OCV battery % (+mA/V/C) telemetry & exact-second YYYY-MM-DD HH:MM:SS clock!")
+    print("[RECOVERY REAL-TIME V2 TELEMETRY GATE PASSED] Top-Left YYYY-MM-DD HH:MM:SS + Top-Right Live Dynamic %/mA/V/C Battery Telemetry verified!")
 
     b_boot = check_boot_img(prod / "boot.img", expect_rec_dtbo=False)
     b_rec = check_boot_img(prod / "recovery.img", expect_rec_dtbo=True)

@@ -121,6 +121,15 @@ function Verify-BootOrRecoveryStream([System.IO.Stream]$imgStream, [string]$labe
     if ($kAscii -notmatch "memory_recursiveprot") {
         Fail-Gate "${label}: Decompressed ARM64 kernel is MISSING cgroup2 'memory_recursiveprot' support (causes Android 17 QPR2+ T+2.2s init bootloop)!"
     }
+    if ($kAscii -match "kfence: initialized") {
+        Fail-Gate "${label}: Decompressed ARM64 kernel still contains CONFIG_KFENCE (causes 4.14 CAF vendor driver Oops -> Watchdog Hard Reset)!"
+    }
+    if ($kAscii -notmatch "attached 0x%lx@0x%llx, ecc: %d/%d") {
+        Fail-Gate "${label}: Decompressed ARM64 kernel is MISSING CONFIG_PSTORE_RAM / ramoops driver!"
+    }
+    if ($kAscii -match "cgroup_disable=pressure") {
+        Fail-Gate "${label}: Decompressed ARM64 kernel still embeds cgroup_disable=pressure!"
+    }
 
     # Verify ramdisk GZIP header (and for recovery.img, verify libprocessgroup_setup.so cgroup2 fallback inside CPIO!)
     $kPad = ([int]([Math]::Ceiling($ksize / 4096.0) * 4096)) - $ksize
@@ -148,8 +157,8 @@ function Verify-BootOrRecoveryStream([System.IO.Stream]$imgStream, [string]$labe
         if ($cpioTxt -notmatch "Mounting memcg with memory_recursiveprot failed\. Retrying without\.") {
             Fail-Gate "${label}: Recovery ramdisk libprocessgroup_setup.so is MISSING pre-5.7 cgroup2 mount fallback!"
         }
-        if ($cpioTxt -notmatch "/sys/class/power_supply/battery/capacity" -or $cpioTxt -notmatch "%Y-%m-%d %H:%M:%S") {
-            Fail-Gate "${label}: Recovery ramdisk librecovery_ui.so is MISSING real-time 1 Hz battery telemetry & exact-second YYYY-MM-DD HH:MM:SS clock!"
+        if ($cpioTxt -notmatch "/sys/class/power_supply/bms/current_now" -or $cpioTxt -notmatch "%d%% %s %\+dmA %\.2fV %dC" -or $cpioTxt -notmatch "%Y-%m-%d %H:%M:%S") {
+            Fail-Gate "${label}: Recovery ramdisk librecovery_ui.so is MISSING V2 real-time 1 Hz live Coulomb+OCV battery % (+mA/V/C) telemetry & exact-second YYYY-MM-DD HH:MM:SS clock!"
         }
     } else {
         $rdHdr = New-Object byte[] 16

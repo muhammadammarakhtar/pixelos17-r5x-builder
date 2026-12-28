@@ -277,9 +277,26 @@ if bh_p.is_file():
 PY
 echo "[QPR2 PIXEL GMS 17.2 + CP4A + BPF 5.10.239 GATE PASSED] All Android 17 QPR2 flagship & BPF bootability requirements verified."
 
-# Hard Kernel Bootability Gate (prevents T+12s init/netd/clone3 reboot-to-bootloader forever)
+# Hard Kernel Bootability & Freeze-Immunity Gate (prevents T+12s reboot-to-bootloader & KFENCE/SSR Hard-Reset freezes forever)
 if ! grep -q '^CONFIG_CRYPTO_SHA1=y' kernel/realme/r5x/arch/arm64/configs/r5x_defconfig; then
   echo "FATAL KERNEL GATE: CONFIG_CRYPTO_SHA1=y is missing from r5x_defconfig (breaks Android netd XFRM / fscrypt boot)!"
+  exit 1
+fi
+if grep -q '^CONFIG_KFENCE=y' kernel/realme/r5x/arch/arm64/configs/r5x_defconfig; then
+  echo "FATAL KERNEL FREEZE GATE: CONFIG_KFENCE=y enabled in r5x_defconfig (causes 4.14 CAF vendor driver Oops -> Watchdog Hard Reset)!"
+  exit 1
+fi
+if grep -q '^CONFIG_PANIC_ON_SSR_NOTIF_TIMEOUT=y' kernel/realme/r5x/arch/arm64/configs/r5x_defconfig; then
+  echo "FATAL KERNEL SSR GATE: CONFIG_PANIC_ON_SSR_NOTIF_TIMEOUT=y must be disabled so subsystem restarts never hard-reset OS!"
+  exit 1
+fi
+if ! grep -q '^CONFIG_PSTORE=y' kernel/realme/r5x/arch/arm64/configs/r5x_defconfig || \
+   ! grep -q '^CONFIG_PSTORE_RAM=y' kernel/realme/r5x/arch/arm64/configs/r5x_defconfig; then
+  echo "FATAL KERNEL PSTORE GATE: CONFIG_PSTORE=y / CONFIG_PSTORE_RAM=y missing from r5x_defconfig (ramoops@61600000)!"
+  exit 1
+fi
+if ! grep -q 'qg_standalone_poll_soc' kernel/realme/r5x/drivers/power/supply/qcom/qpnp-qg.c; then
+  echo "FATAL RECOVERY LIVE BATTERY GATE: qg_standalone_poll_soc missing from qpnp-qg.c (Recovery % would stay static)!"
   exit 1
 fi
 if grep -q 'SYSCALL_DEFINE2(clone3' kernel/realme/r5x/kernel/fork.c && ! grep -q 'CLONE_INTO_CGROUP' kernel/realme/r5x/kernel/fork.c; then
