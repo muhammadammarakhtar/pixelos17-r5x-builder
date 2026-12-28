@@ -73,76 +73,105 @@ function Safe-Teardown($zone) {
     }
 }
 
+function Compute-LocalSha256([string]$path) {
+    if (-not (Test-Path $path)) { return "" }
+    $shaObj = [System.Security.Cryptography.SHA256]::Create()
+    $fs = [System.IO.File]::OpenRead($path)
+    try {
+        return ([BitConverter]::ToString($shaObj.ComputeHash($fs)) -replace "-", "").ToLower()
+    } finally {
+        $fs.Dispose()
+        $shaObj.Dispose()
+    }
+}
+
 function Download-VerifiedFile($remoteIp, $zone, $remotePath, $localPath, $expectedSha, $remoteMB) {
     $fileName = [System.IO.Path]::GetFileName($localPath)
-    if (Test-Path $localPath) {
-        Move-Item -Force $localPath "$localPath.prev_bak" -ErrorAction SilentlyContinue
+    $expClean = if ($expectedSha) { ([string]$expectedSha).Trim().ToLower() } else { "" }
+    Wait-For-LocalInternet
+    $remoteBytesRaw = (& ssh.exe -n @sshOpts "ammar_gcp_pixelos@$remoteIp" "stat -c %s '$remotePath' 2>/dev/null").Trim()
+    $totalBytes = if ($remoteBytesRaw -match "^\d+$") { [int64]$remoteBytesRaw } else { 0L }
+    if ($totalBytes -le 0) {
+        Log "[Download] Could not query remote file size for $fileName"
+        return $false
     }
-    for ($attempt = 1; $attempt -le 6; $attempt++) {
+    $remoteMB = [math]::Max(0.1, [math]::Round([double]$totalBytes / 1MB, 1))
+
+    if ((Test-Path $localPath) -and ((Get-Item $localPath).Length -eq $totalBytes)) {
+        if ((Compute-LocalSha256 $localPath) -eq $expClean) {
+            Log "[Verify] Already present & 100% SHA-256 MATCH: $fileName = $expClean"
+            return $true
+        }
+        Move-Item -Force $localPath "$localPath.prev_bak" -ErrorAction SilentlyContinue
+    } elseif (Test-Path $localPath) {
+        $curLen = (Get-Item $localPath).Length
+        if ($curLen -gt 0 -and $curLen -lt $totalBytes) {
+            $lpSha = Compute-LocalSha256 $localPath
+            $rpSha = (((& ssh.exe -n @sshOpts "ammar_gcp_pixelos@$remoteIp" "head -c $curLen '$remotePath' | sha256sum" 2>$null) -join "").Trim() -split "\s+")[0].ToLower()
+            if (-not ($lpSha -and $lpSha -eq $rpSha)) {
+                Move-Item -Force $localPath "$localPath.prev_bak" -ErrorAction SilentlyContinue
+            }
+        } else {
+            Move-Item -Force $localPath "$localPath.prev_bak" -ErrorAction SilentlyContinue
+        }
+    }
+
+    for ($attempt = 1; $attempt -le 40; $attempt++) {
         Wait-For-LocalInternet
-        Remove-Item -Force $localPath -ErrorAction SilentlyContinue
-        Log "[Download] Downloading $fileName ($remoteMB MB, attempt $attempt via direct scp.exe)..."
+        $offset = if (Test-Path $localPath) { (Get-Item $localPath).Length } else { 0L }
+        if ($offset -ge $totalBytes) { break }
+        $startByte1 = $offset + 1L
+        Log "[Download] Streaming $fileName from $([math]::Round($offset / 1MB, 1)) MB / $remoteMB MB (attempt $attempt, byte-resumable SSH stream)..."
 
-        # Background runspace watcher logs live MB progress while direct & scp.exe runs synchronously
-        $stopEvent = [System.Threading.ManualResetEventSlim]::new($false)
-        $rs = [powershell]::Create().AddScript({
-            param($lp, $rmb, $ol, $se)
-            while (-not $se.IsSet) {
-                Start-Sleep -Seconds 5
-                if ($se.IsSet) { break }
-                if (Test-Path $lp) {
-                    $len = (Get-Item $lp -ErrorAction SilentlyContinue).Length
-                    $cmb = [math]::Round($len / 1MB, 1)
-                    $pct = [math]::Min(99.9, [math]::Round(($cmb / $rmb) * 100.0, 1))
-                    $msg = "[$(Get-Date -Format 'HH:mm:ss')]   -> Progress: $cmb MB / $rmb MB ($pct%)"
-                    Add-Content -Path $ol -Value $msg -Encoding UTF8 -ErrorAction SilentlyContinue
-                }
-            }
-        }).AddArgument($localPath).AddArgument($remoteMB).AddArgument($orchLog).AddArgument($stopEvent)
-        $asyncHandle = $rs.BeginInvoke()
+        $psi = New-Object System.Diagnostics.ProcessStartInfo
+        $psi.FileName = "C:\WINDOWS\System32\OpenSSH\ssh.exe"
+        $psi.Arguments = "-o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=15 -o ServerAliveInterval=10 -o ServerAliveCountMax=3 -i `"$key`" ammar_gcp_pixelos@$remoteIp `"tail -c +$startByte1 '$remotePath'`""
+        $psi.UseShellExecute = $false
+        $psi.RedirectStandardOutput = $true
+        $psi.RedirectStandardError = $true
+        $psi.CreateNoWindow = $true
+        $proc = New-Object System.Diagnostics.Process
+        $proc.StartInfo = $psi
+        [void]$proc.Start()
 
+        $fMode = if ($offset -gt 0) { [System.IO.FileMode]::Append } else { [System.IO.FileMode]::Create }
+        $fs = New-Object System.IO.FileStream($localPath, $fMode, [System.IO.FileAccess]::Write, [System.IO.FileShare]::Read)
+        $buf = New-Object byte[] 262144
+        $lastLog = [DateTime]::UtcNow
+        $curTotal = $offset
         try {
-            & scp.exe @sshOpts "ammar_gcp_pixelos@${remoteIp}:${remotePath}" "$localPath"
-            $scpExit = $LASTEXITCODE
-        } finally {
-            $stopEvent.Set()
-            try { $rs.EndInvoke($asyncHandle) | Out-Null } catch {}
-            $rs.Dispose()
-            $stopEvent.Dispose()
-        }
-
-        # Fallback to gcloud compute scp if direct scp.exe failed
-        if (($scpExit -ne 0 -or -not (Test-Path $localPath)) -and $zone) {
-            Log "[Download] Direct scp exit=$scpExit; trying gcloud compute scp fallback..."
-            & $gcloud compute scp --zone=$zone --project=$proj "ammar_gcp_pixelos@pixelos17-monster:${remotePath}" "$localPath" --quiet
-        }
-
-        if (Test-Path $localPath) {
-            Log "[Verify] Computing SHA-256 of $fileName via .NET SHA256..."
-            $actualHash = ""
-            try {
-                $shaObj = [System.Security.Cryptography.SHA256]::Create()
-                $fs = [System.IO.File]::OpenRead($localPath)
-                try {
-                    $hashBytes = $shaObj.ComputeHash($fs)
-                    $actualHash = ([BitConverter]::ToString($hashBytes) -replace "-", "").ToLower()
-                } finally {
-                    $fs.Dispose()
-                    $shaObj.Dispose()
+            $bs = $proc.StandardOutput.BaseStream
+            while (($read = $bs.Read($buf, 0, $buf.Length)) -gt 0) {
+                $fs.Write($buf, 0, $read)
+                $curTotal += $read
+                if (([DateTime]::UtcNow - $lastLog).TotalSeconds -ge 4.0) {
+                    $fs.Flush()
+                    $cmb = [math]::Round($curTotal / 1MB, 1)
+                    $pct = [math]::Min(99.9, [math]::Round(($curTotal * 100.0) / $totalBytes, 1))
+                    Log "  -> Progress: $cmb MB / $remoteMB MB ($pct%)"
+                    $lastLog = [DateTime]::UtcNow
                 }
-            } catch {
-                Log "[Verify] Exception hashing ${localPath}: $_"
             }
-            $expClean = if ($expectedSha) { ([string]$expectedSha).Trim().ToLower() } else { "" }
-            if ($actualHash -and $expClean -and ($actualHash -eq $expClean)) {
+        } catch {
+            Log "[Download] Stream blip at $([math]::Round($curTotal / 1MB, 1)) MB -- auto-resuming from exact byte..."
+        } finally {
+            $fs.Flush(); $fs.Dispose()
+            if (-not $proc.HasExited) { try { $proc.Kill() } catch {} }
+            $proc.Dispose()
+        }
+
+        if ((Test-Path $localPath) -and ((Get-Item $localPath).Length -eq $totalBytes)) {
+            Log "[Verify] Computing SHA-256 of $fileName via .NET SHA256..."
+            $actualHash = Compute-LocalSha256 $localPath
+            if ($actualHash -and ($actualHash -eq $expClean)) {
                 Log "[Verify] 100% SHA-256 MATCH: $fileName = $actualHash"
                 Remove-Item -Force "$localPath.prev_bak" -ErrorAction SilentlyContinue
                 return $true
-            } else {
-                Log "[Verify] Hash mismatch for ${fileName}: expected '$expClean', got '$actualHash'"
             }
+            Log "[Verify] Hash mismatch for ${fileName}: expected '$expClean', got '$actualHash'"
+            Remove-Item -Force $localPath -ErrorAction SilentlyContinue
         }
-        Start-Sleep -Seconds 10
+        Start-Sleep -Seconds 3
     }
     if (Test-Path "$localPath.prev_bak") {
         Move-Item -Force "$localPath.prev_bak" $localPath -ErrorAction SilentlyContinue

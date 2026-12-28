@@ -299,6 +299,10 @@ if ! grep -q 'qg_standalone_poll_soc' kernel/realme/r5x/drivers/power/supply/qco
   echo "FATAL RECOVERY LIVE BATTERY GATE: qg_standalone_poll_soc missing from qpnp-qg.c (Recovery % would stay static)!"
   exit 1
 fi
+# WCN3990 Wi-Fi Hotspot Instant-Validation Auto-Healer & Gate (disables screen-on Active-Mode APF McBc/Uc stalls & 600s RA throttling)
+if [ -f "device/realme/r5x/configs/wifi/WCNSS_qcom_cfg.ini" ]; then
+  sed -i -E 's/^gActiveUcBpfMode=.*/gActiveUcBpfMode=0/; s/^gActiveMcBcBpfMode=.*/gActiveMcBcBpfMode=0/; s/^gRArateLimitInterval=.*/gRArateLimitInterval=60/' device/realme/r5x/configs/wifi/WCNSS_qcom_cfg.ini
+fi
 if grep -q 'SYSCALL_DEFINE2(clone3' kernel/realme/r5x/kernel/fork.c && ! grep -q 'CLONE_INTO_CGROUP' kernel/realme/r5x/kernel/fork.c; then
   echo "FATAL KERNEL GATE: Partial clone3() backport without CLONE_INTO_CGROUP detected in kernel/fork.c (causes Android 17+ init/libprocessgroup EINVAL reboot-to-bootloader)!"
   exit 1

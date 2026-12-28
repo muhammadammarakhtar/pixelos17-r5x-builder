@@ -1,4 +1,4 @@
-# ==============================================================================
+﻿# ==============================================================================
 # sync_eternal_vault.ps1
 # Synchronizes a 100% complete, PC-reset-proof disaster-recovery backup into
 # the user's STRICTLY PRIVATE GitHub repositories:
@@ -379,7 +379,7 @@ $readme = @'
 - **Visibility:** Strictly **PRIVATE** (`muhammadammarakhtar/r5x-aosp-eternal-vault`)
 - **Last Synced (UTC):** `__NOW_UTC__`
 - **Conversation Backed Up:** `AOSP` (`__CONV_ID__`) — full `transcript.jsonl`, `transcript_full.jsonl` (auto-chunked & SHA-256 verified), all artifacts, and scratch tools
-- **Latest Verified Hardware Build:** `PixelOS_r5x-17.2-20261227-1419.zip` (`CP4A.261205.010`, Android 17.2 QPR2, `2026-12-05` ASB, SHA-256 `efe41fe7ac1fff4f7dc02d349deb32b5038c0d1fc2bd3fa13e431b8070ee6657`)
+- **Latest Verified Hardware Build:** `PixelOS_r5x-17.2-20261228-0252.zip` (`CP4A.261205.010`, Android 17.2 QPR2, `2026-12-05` ASB, SHA-256 `00ae7809cf21844545c716a98d1274f827b13bb5e104b42bed2097cf8e3d63c3` — Freeze-Immunity + Live Dynamic Recovery `%` + Instant Wi-Fi Hotspot Validation + 75-Layer Verified)
 
 ## 1-Click Fresh Windows PC Full Restore
 ```powershell
