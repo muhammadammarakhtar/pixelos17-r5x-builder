@@ -88,8 +88,9 @@ function Compute-LocalSha256([string]$path) {
 function Download-VerifiedFile($remoteIp, $zone, $remotePath, $localPath, $expectedSha, $remoteMB) {
     $fileName = [System.IO.Path]::GetFileName($localPath)
     $expClean = if ($expectedSha) { ([string]$expectedSha).Trim().ToLower() } else { "" }
+    $remotePath = ([string]$remotePath) -replace '^~/', '/home/ammar_gcp_pixelos/'
     Wait-For-LocalInternet
-    $remoteBytesRaw = (& ssh.exe -n @sshOpts "ammar_gcp_pixelos@$remoteIp" "stat -c %s '$remotePath' 2>/dev/null").Trim()
+    $remoteBytesRaw = (((& ssh.exe -n @sshOpts "ammar_gcp_pixelos@$remoteIp" "stat -c %s '$remotePath' 2>/dev/null") -join "")).Trim()
     $totalBytes = if ($remoteBytesRaw -match "^\d+$") { [int64]$remoteBytesRaw } else { 0L }
     if ($totalBytes -le 0) {
         Log "[Download] Could not query remote file size for $fileName"
@@ -322,7 +323,6 @@ foreach ($cand in $candidates) {
 
 if (-not $ip) {
     Log "[FATAL] Could not provision VM in any candidate zone!"
-    Safe-Teardown $activeZone
     exit 1
 }
 
@@ -338,24 +338,24 @@ for ($i = 0; $i -lt 30; $i++) {
 }
 
 if (-not $sshReady) {
-    Log "[FATAL] SSH did not come up on $ip!"
-    Safe-Teardown $activeZone
+    Log "[FATAL] SSH did not come up on $ip! Stopping VM (never deleting on error per strict Rule 4.1)..."
+    Stop-PreserveFinishedBuild $activeZone
     exit 1
 }
 
 # Minute-1 End-to-End Download + SHA-256 Self-Test BEFORE starting the multi-hour compile!
-Log "[Self-Test] Verifying end-to-end scp.exe + SHA-256 download pipeline before starting build..."
-$rawShaLine = ((& ssh.exe -n @sshOpts "ammar_gcp_pixelos@$ip" "head -c 1048576 /dev/urandom > ~/dl_selftest.bin && sha256sum ~/dl_selftest.bin") -join " ").Trim()
+Log "[Self-Test] Verifying end-to-end byte-resumable SSH + SHA-256 download pipeline before starting build..."
+$rawShaLine = ((& ssh.exe -n @sshOpts "ammar_gcp_pixelos@$ip" "head -c 1048576 /dev/urandom > /tmp/dl_selftest.bin && sha256sum /tmp/dl_selftest.bin") -join " ").Trim()
 $selfTestSha = ($rawShaLine -split "\s+")[0].Trim()
 Log "[Self-Test] Remote SHA-256 = $selfTestSha"
 $selfTestLocal = "$destDir\dl_selftest.bin"
-if (-not $selfTestSha -or -not (Download-VerifiedFile $ip $activeZone "~/dl_selftest.bin" $selfTestLocal $selfTestSha 1.0)) {
-    Log "[FATAL] Minute-1 download self-test failed! Aborting before wasting build time."
-    Safe-Teardown $activeZone
+if (-not $selfTestSha -or -not (Download-VerifiedFile $ip $activeZone "/tmp/dl_selftest.bin" $selfTestLocal $selfTestSha 1.0)) {
+    Log "[FATAL] Minute-1 download self-test failed! Stopping VM (preserving disk per strict Rule 4.1)..."
+    Stop-PreserveFinishedBuild $activeZone
     exit 1
 }
 Remove-Item -Force $selfTestLocal -ErrorAction SilentlyContinue
-& ssh.exe -n @sshOpts "ammar_gcp_pixelos@$ip" "rm -f ~/dl_selftest.bin"
+& ssh.exe -n @sshOpts "ammar_gcp_pixelos@$ip" "rm -f /tmp/dl_selftest.bin"
 Log "[Self-Test PASSED] End-to-end download + SHA-256 verification confirmed 100% working!"
 
 Log "Uploading private RSA release-keys, build script & 1s live telemetry dashboard..."

@@ -80,8 +80,9 @@ function Compute-LocalSha256([string]$path) {
 function Download-VerifiedFile($remoteIp, $zone, $remotePath, $localPath, $expectedSha, $remoteMB) {
     $fileName = [System.IO.Path]::GetFileName($localPath)
     $expClean = if ($expectedSha) { ([string]$expectedSha).Trim().ToLower() } else { "" }
+    $remotePath = ([string]$remotePath) -replace '^~/', '/home/ammar_gcp_pixelos/'
     Wait-For-LocalInternet
-    $remoteBytesRaw = (& ssh.exe -n @sshOpts "ammar_gcp_pixelos@$remoteIp" "stat -c %s '$remotePath' 2>/dev/null").Trim()
+    $remoteBytesRaw = (((& ssh.exe -n @sshOpts "ammar_gcp_pixelos@$remoteIp" "stat -c %s '$remotePath' 2>/dev/null") -join "")).Trim()
     $totalBytes = if ($remoteBytesRaw -match "^\d+$") { [int64]$remoteBytesRaw } else { 0L }
     if ($totalBytes -le 0) {
         Log "[Download] Could not query remote file size for $fileName"
