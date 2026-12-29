@@ -530,7 +530,7 @@ grep -q '^ro\.lmk\.psi_partial_stall_ms=70' "${VEND_ROOT}/build.prop" || \
   fail "Flashed vendor/build.prop missing proactive ro.lmk.psi_partial_stall_ms=70 freeze-immunity tuning!"
 echo "  [PASS] Kernel freeze-immunity (0 KFENCE, full cgroup2 PSI, ramoops pstore active, ZRAM page-cluster=0 & proactive LMKD) verified!"
 
-echo "[GATE 20/20] Verifying live hardware QG Coulomb+OCV fuel-gauge & Recovery V2 real-time battery % telemetry..."
+echo "[GATE 20/23] Verifying live hardware QG Coulomb+OCV fuel-gauge & Recovery V2 real-time battery % telemetry..."
 [ -f /sys/class/power_supply/bms/capacity_raw ] || fail "/sys/class/power_supply/bms/capacity_raw missing!"
 [ -f /sys/class/power_supply/bms/current_now ] || fail "/sys/class/power_supply/bms/current_now missing!"
 [ -f /sys/class/power_supply/battery/capacity ] || fail "/sys/class/power_supply/battery/capacity missing!"
@@ -543,8 +543,28 @@ BMS_RAW2=$(cat /sys/class/power_supply/bms/capacity_raw 2>/dev/null | tr -d ' \n
 [ -n "${BATT_CAP2}" ] && [ "${BATT_CAP2}" -ge 0 ] && [ "${BATT_CAP2}" -le 100 ] || fail "Invalid live battery/capacity '${BATT_CAP2}'!"
 echo "  [PASS] Live Recovery QG Fuel-Gauge active: cap=${BATT_CAP1}%->${BATT_CAP2}% (raw=${BMS_RAW1}->${BMS_RAW2}, ibat_uA=${BMS_CUR1})!"
 
+echo "[GATE 21/23] Verifying Chrome & WebView 159+ targetSdk=37 Java Zygote fallback in services.jar & init.r5x.rc zygote_next stop guard..."
+unzip -p "${SYS_ROOT}/framework/services.jar" '*.dex' 2>/dev/null | strings | grep -qF "Rejecting FLAG_NATIVE_SERVICE for Java Zygote fallback: " || \
+  fail "Flashed services.jar missing ActiveServices FLAG_NATIVE_SERVICE -> Java Zygote fallback (Chrome & WebView 159+ would crash)!"
+grep -q 'stop zygote_next' "${VEND_ROOT}/etc/init/hw/init.r5x.rc" || \
+  fail "Flashed /vendor/etc/init/hw/init.r5x.rc missing 'stop zygote_next' boot & property guard!"
+echo "  [PASS] Chrome & WebView 159+ Java Zygote fallback in services.jar & init.r5x.rc zygote_next guard verified!"
+
+echo "[GATE 22/23] Verifying 4 MB 64-bit libbinder.so mmap headroom (prevents post-PIN unlock 304 KB Binder -28 ENOSPC ANR storm)..."
+strings "${SYS_ROOT}/lib64/libbinder.so" | grep -qF "binderLibTest" || \
+  fail "Flashed /system/lib64/libbinder.so missing 4 MB 64-bit Binder VM headroom patch!"
+echo "  [PASS] Flashed libbinder.so 4 MB 64-bit mmap pool verified!"
+
+echo "[GATE 23/23] Verifying FRP PersistentDataBlockService (ro.frp.pst=/dev/block/bootdevice/by-name/frp) & clean-wipe preEnroll retry..."
+grep -q '^ro\.frp\.pst=/dev/block/bootdevice/by-name/frp' "${VEND_ROOT}/build.prop" || \
+  fail "Flashed /vendor/build.prop missing ro.frp.pst=/dev/block/bootdevice/by-name/frp!"
+[ -b /dev/block/bootdevice/by-name/frp ] || fail "/dev/block/bootdevice/by-name/frp block partition missing!"
+strings "${VEND_ROOT}/bin/hw/android.hardware.biometrics.fingerprint-service.r5x" | grep -qF "preEnroll returned 0" || \
+  fail "Flashed fingerprint-service.r5x missing clean-wipe TrustZone preEnroll challenge readiness retry!"
+echo "  [PASS] ro.frp.pst (/dev/block/bootdevice/by-name/frp) & clean-wipe preEnroll readiness retry verified!"
+
 cleanup
-echo "OS_PREBOOT_ALL_20_GATES_100_PERCENT_PASSED"
+echo "OS_PREBOOT_ALL_23_GATES_100_PERCENT_PASSED"
 exit 0
 '@
 

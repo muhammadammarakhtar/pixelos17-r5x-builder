@@ -95,18 +95,74 @@ def main() -> int:
             fail("product/etc/build.prop must set ro.bpf.kver_override=5.10.239 (5.15+ causes reboot,bpfloader-failed on Linux 4.14.357)!")
         print("[BPF KVER GATE PASSED] product/etc/build.prop sets ro.bpf.kver_override=5.10.239")
 
-    # Gate: Android 17 QPR2+ Binder Freeze-Notification (-ENOSYS / -38) Linux 4.14 Immunity
+    # Gate: Android 17 QPR2+ Binder Freeze-Notification (-ENOSYS / -38) Linux 4.14 Immunity + 4MB Binder Headroom
     freeze_bins = [
         (prod / "system" / "bin" / "cameraserver", b"CameraService: kernel lacks binder freeze_notification; continuing"),
         (prod / "system" / "lib64" / "libsensorservice.so", b"SensorService: kernel lacks binder freeze_notification; continuing"),
         (prod / "system" / "bin" / "audioserver", b"AAudioClientTracker: kernel lacks binder freeze_notification; continuing"),
+        (prod / "system" / "lib64" / "libbinder.so", b"binderLibTest"),
     ]
     for bin_path, marker in freeze_bins:
         if not bin_path.is_file():
             fail(f"Missing required system binary/library: {bin_path}")
         if marker not in bin_path.read_bytes():
-            fail(f"{bin_path.name} missing Linux 4.14 Binder freeze-notification -ENOSYS fallback ({marker.decode()})!")
-    print("[QPR2 BINDER FREEZE GATE PASSED] cameraserver, libsensorservice.so & audioserver verified immune to Linux 4.14 -ENOSYS!")
+            fail(f"{bin_path.name} missing required Linux 4.14 Binder marker ({marker.decode()})!")
+    print("[QPR2 BINDER FREEZE & 4MB HEADROOM GATE PASSED] cameraserver, libsensorservice.so, audioserver & libbinder.so verified!")
+
+    # Gate: Chrome/WebView 159+ NativeZygote (zygote_next clone3) Eradication & Java Fallback in services.jar + vendor init/props
+    svc_jar = prod / "system" / "framework" / "services.jar"
+    if not svc_jar.is_file():
+        fail(f"Missing {svc_jar}")
+    import zipfile
+    found_fallback_str = False
+    with zipfile.ZipFile(svc_jar) as zf:
+        for zn in zf.namelist():
+            if zn.endswith(".dex") and b"Rejecting FLAG_NATIVE_SERVICE for Java Zygote fallback: " in zf.read(zn):
+                found_fallback_str = True
+                break
+    if not found_fallback_str:
+        fail("services.jar missing ActiveServices FLAG_NATIVE_SERVICE -> Java Zygote fallback (Chrome/WebView 159+ would crash)!")
+    print("[CHROME/WEBVIEW 159+ JAVA ZYGOTE FALLBACK GATE PASSED] services.jar DEX verified!")
+
+    vend_prop = prod / "vendor" / "build.prop"
+    if vend_prop.is_file():
+        vpt = vend_prop.read_text(encoding="utf-8", errors="ignore")
+        if "ro.frp.pst=/dev/block/bootdevice/by-name/frp" not in vpt:
+            fail("vendor/build.prop missing ro.frp.pst=/dev/block/bootdevice/by-name/frp (causes persistent_data_block am_wtf spam)!")
+    r5x_rc = prod / "vendor" / "etc" / "init" / "hw" / "init.r5x.rc"
+    if r5x_rc.is_file():
+        rct = r5x_rc.read_text(encoding="utf-8", errors="ignore")
+        if "stop zygote_next" not in rct:
+            fail("vendor/etc/init/hw/init.r5x.rc missing 'stop zygote_next' boot guard!")
+    print("[VENDOR FRP & ZYGOTE_NEXT STOP GUARD GATE PASSED] ro.frp.pst & init.r5x.rc verified!")
+
+    # Gate: Compiled /system/etc/aconfig_flags.pb READ_ONLY DISABLED check for Linux-6.1+ & incomplete PCC v2 flags
+    aconf_pb = prod / "system" / "etc" / "aconfig_flags.pb"
+    if aconf_pb.is_file():
+        import subprocess
+        host_aconfig = prod.parents[3] / "host" / "linux-x86" / "bin" / "aconfig"
+        if host_aconfig.is_file():
+            out_ac = subprocess.check_output(
+                [str(host_aconfig), "dump-cache", "--dedup", "--cache", str(aconf_pb),
+                 "--format={fully_qualified_name}={state:bool}"],
+                text=True,
+            )
+            must_be_false = [
+                "android.app.memory_budgets_enabled",
+                "com.android.server.am.memory_limiter_sets_memory_budget",
+                "android.mmd.flags.mmd_enabled",
+                "android.memory.guardian.flags.memory_guardian_enabled",
+                "android.os.native_app_zygote",
+                "android.os.binder_frozen_state_change_callback",
+                "android.os.binder_netlink_enabled",
+                "android.app.privatecompute.flags.enable_pcc_framework_support_v2",
+                "android.app.privatecompute.flags.pcc_permission_changes_v2",
+            ]
+            ac_lines = set(out_ac.splitlines())
+            for fqn in must_be_false:
+                if f"{fqn}=true" in ac_lines:
+                    fail(f"Compiled system/etc/aconfig_flags.pb STILL has {fqn}=true (must be false for Linux 4.14 stability)!")
+            print(f"[CP4A ACONFIG_FLAGS.PB BINARY GATE PASSED] All {len(must_be_false)} Linux-6.1+ & PCC v2 flags verified compiled FALSE!")
 
     # Gate: PixelOS Recovery Real-Time Top Telemetry Bar (1 Hz Date/Time exact seconds + Sysfs Battery Telemetry)
     rec_ui_candidates = [
