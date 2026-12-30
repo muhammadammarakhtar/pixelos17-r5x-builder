@@ -57,7 +57,7 @@ $sh = @'
 #!/system/bin/sh
 echo "=== [A. CORE OS, VERIFIED BOOT, SELINUX, KERNEL, CPU/GPU, ZRAM, FBE & EBPF] ==="
 echo "BOOT_COMPLETED=$(getprop sys.boot_completed)"
-echo "USER_UNLOCK_STATE=$(dumpsys user | grep -m 1 'State:' | awk '{print $2}')"
+echo "USER_UNLOCK_STATE=$(dumpsys user 2>/dev/null | grep -m 1 'State:' | awk '{print $2}')"
 echo "VERIFIED_BOOT=$(getprop ro.boot.verifiedbootstate)"
 echo "SELINUX=$(getenforce)"
 echo "ANDROID_RELEASE=$(getprop ro.build.version.release)"
