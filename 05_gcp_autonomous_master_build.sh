@@ -492,7 +492,14 @@ if ! echo "${VMLINUX_BANNER}" | grep -q "r563880c"; then
 fi
 echo "[KERNEL BOOTABILITY BANNER GATE PASSED] vmlinux verified compiled with Clang 21.0.0 (r563880c)!"
 if [ -f "$HOME/verify_built_kernel_and_images.py" ]; then
-  python3 "$HOME/verify_built_kernel_and_images.py" "${PRODUCT_OUT}" || exit 1
+  if ! python3 "$HOME/verify_built_kernel_and_images.py" "${PRODUCT_OUT}"; then
+    echo "[STAGE-6 AUTO-HEAL] Deep Stage-6 OS/HAL/Flagship gate detected an unhealed invariant — running autonomous self-healer & incremental rebuild..."
+    if [ -f "$HOME/auto_heal_qpr2_binder_and_recovery_ui.py" ]; then
+      python3 "$HOME/auto_heal_qpr2_binder_and_recovery_ui.py" "${WORK_DIR}" || true
+    fi
+    run_m_with_zero_quota_heal recoveryimage vbmetaimage pixelos signapk || exit 1
+    python3 "$HOME/verify_built_kernel_and_images.py" "${PRODUCT_OUT}" || exit 1
+  fi
 fi
 ROM_ZIP=$(ls -tr "${PRODUCT_OUT}"/PixelOS_r5x-*.zip | grep -v "Recovery-Sideload" | tail -n 1)
 REC_SIDELOAD_ZIP="${PRODUCT_OUT}/PixelOS_r5x-17.0-Recovery-Sideload.zip"

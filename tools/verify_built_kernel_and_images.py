@@ -193,6 +193,114 @@ def main() -> int:
             fail("kernel/realme/r5x/mm/vmscan.c still contains unguarded current->reclaim_state->mm_walk (panics on cgroup v2 memory.high reclaim)!")
         print("[KERNEL MGLRU CGROUP V2 MEMORY.HIGH PANIC-PROOF GATE PASSED] mm/vmscan.c verified!")
 
+    # Gate: Cross-Partition Split-SELinux CIL Policy Compilation (plat + system_ext + product + vendor + odm)
+    import subprocess
+    import tempfile
+    host_secilc = prod.parents[3] / "host" / "linux-x86" / "bin" / "secilc"
+    pver_file = prod / "vendor" / "etc" / "selinux" / "plat_sepolicy_vers.txt"
+    plat_cil = prod / "system" / "etc" / "selinux" / "plat_sepolicy.cil"
+    if host_secilc.is_file() and pver_file.is_file() and plat_cil.is_file():
+        pver = pver_file.read_text(encoding="utf-8", errors="ignore").strip()
+        cils = [str(plat_cil)]
+        genfs_cil = prod / "system" / "etc" / "selinux" / f"plat_sepolicy_genfs_{pver}.cil"
+        if genfs_cil.is_file():
+            cils.append(str(genfs_cil))
+        for sub in ("system", "system_ext", "product"):
+            mcil = prod / sub / "etc" / "selinux" / "mapping" / f"{pver}.cil"
+            ccil = prod / sub / "etc" / "selinux" / "mapping" / f"{pver}.compat.cil"
+            if mcil.is_file():
+                cils.append(str(mcil))
+            if ccil.is_file():
+                cils.append(str(ccil))
+        for extra_cil in (
+            prod / "system_ext" / "etc" / "selinux" / "system_ext_sepolicy.cil",
+            prod / "product" / "etc" / "selinux" / "product_sepolicy.cil",
+            prod / "vendor" / "etc" / "selinux" / "plat_pub_versioned.cil",
+            prod / "vendor" / "etc" / "selinux" / "vendor_sepolicy.cil",
+            prod / "odm" / "etc" / "selinux" / "odm_sepolicy.cil",
+        ):
+            if extra_cil.is_file():
+                cils.append(str(extra_cil))
+        with tempfile.NamedTemporaryFile(prefix="r5x_sepol_", delete=True) as tf:
+            rc_se = subprocess.call(
+                [str(host_secilc), "-m", "-M", "true", "-G", "-N", "-c", "30", "-o", tf.name, "-f", "/dev/null", *cils]
+            )
+            if rc_se != 0:
+                fail(f"Cross-partition split SELinux CIL compilation failed (secilc rc={rc_se}) — would bootloop in init LoadSplitPolicy()!")
+        print(f"[SPLIT-SELINUX CIL COMPILATION GATE PASSED] {len(cils)} CIL files compiled cleanly with secilc -c 30 (ver={pver})!")
+
+    # Gate: Vendor Hardware HAL ELF64 DT_NEEDED Shared-Library Closure Audit (/vendor/bin/hw/*)
+    vend_hw_dir = prod / "vendor" / "bin" / "hw"
+    if vend_hw_dir.is_dir():
+        lib_pool = {"libc.so", "libm.so", "libdl.so", "libdl_android.so", "ld-android.so"}
+        for lib_dir in (
+            prod / "vendor" / "lib64",
+            prod / "vendor" / "lib64" / "hw",
+            prod / "odm" / "lib64",
+            prod / "system" / "lib64",
+            prod / "system" / "lib64" / "vndk-sp",
+            prod / "system_ext" / "lib64",
+            prod / "product" / "lib64",
+        ):
+            if lib_dir.is_dir():
+                for so_p in lib_dir.rglob("*.so"):
+                    lib_pool.add(so_p.name)
+        # Also include libraries provided inside built APEX unpacked trees if present
+        apex_out = prod / "apex"
+        if apex_out.is_dir():
+            for so_p in apex_out.rglob("*.so"):
+                lib_pool.add(so_p.name)
+        checked_elfs = 0
+        for hal_bin in sorted(vend_hw_dir.iterdir()):
+            if not hal_bin.is_file() or hal_bin.is_symlink():
+                continue
+            hb = hal_bin.read_bytes()
+            if hb[:4] != b"\x7fELF" or hb[4] != 2:  # Check ELF64 binaries
+                continue
+            out_rd = subprocess.check_output(["readelf", "-d", str(hal_bin)], text=True, errors="ignore")
+            for m_nd in re.finditer(r"\(NEEDED\)\s+Shared library:\s+\[([^\]]+)\]", out_rd):
+                needed_so = m_nd.group(1)
+                if needed_so not in lib_pool:
+                    fail(f"Vendor HAL {hal_bin.name} requires missing shared library '{needed_so}'!")
+            checked_elfs += 1
+        print(f"[VENDOR HAL ELF64 DT_NEEDED CLOSURE GATE PASSED] All {checked_elfs} ELF64 /vendor/bin/hw/* daemons have 100% resolved shared libraries!")
+
+    # Gate: Google Pixel Flagship Clone Suite (GMS, Play Store, Mainline Play System Update APEXes, Pixel Apps & Inbuilt PixelPropsUtils Spoofing)
+    flagship_patterns = {
+        "Google Play Store (Phonesky)": "*Phonesky*.apk",
+        "Google Play Services (PrebuiltGmsCore)": "*GmsCore*.apk",
+        "Google Play System Update Metadata": "*ModuleMetadata*.apk",
+        "Pixel Launcher (NexusLauncher)": "*NexusLauncher*.apk",
+        "Google Keyboard (Gboard)": "*LatinIMEGoogle*.apk",
+    }
+    search_roots = [p for p in (prod / "product", prod / "system_ext", prod / "system") if p.is_dir()]
+    for label, pat in flagship_patterns.items():
+        matches = []
+        for sr in search_roots:
+            matches.extend(sr.rglob(pat))
+        if not matches:
+            fail(f"Missing mandatory Google Pixel Flagship component: {label} ({pat})!")
+        if not zipfile.is_zipfile(matches[0]):
+            fail(f"Corrupt APK archive for {label}: {matches[0]}")
+    apex_files = []
+    for sr in search_roots + ([prod / "vendor"] if (prod / "vendor").is_dir() else []):
+        apex_dir = sr / "apex"
+        if apex_dir.is_dir():
+            apex_files.extend([p for p in apex_dir.iterdir() if p.suffix in (".apex", ".capex")])
+    if len(apex_files) < 30:
+        fail(f"Too few Mainline Google Play System Update APEX/CAPEX modules ({len(apex_files)} < 30)!")
+    fw_jar = prod / "system" / "framework" / "framework.jar"
+    if fw_jar.is_file():
+        has_spoof = False
+        with zipfile.ZipFile(fw_jar) as fzf:
+            for zn in fzf.namelist():
+                if zn.endswith(".dex") and (b"PixelPropsUtils" in fzf.read(zn) or b"PropImitationHooks" in fzf.read(zn)):
+                    has_spoof = True
+                    break
+        if not has_spoof:
+            fail("framework.jar missing inbuilt Pixel Flagship Spoofing Engine (PixelPropsUtils / PropImitationHooks)!")
+    print(f"[PIXEL FLAGSHIP CLONE, GMS, PLAY SYSTEM UPDATE ({len(apex_files)} APEXes) & INBUILT SPOOFING GATE PASSED]")
+
     b_boot = check_boot_img(prod / "boot.img", expect_rec_dtbo=False)
     b_rec = check_boot_img(prod / "recovery.img", expect_rec_dtbo=True)
     if b_boot != b_rec:

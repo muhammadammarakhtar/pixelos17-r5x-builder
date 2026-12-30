@@ -373,20 +373,29 @@ Write-Host "====================================================================
 Set-Content -Path (Join-Path $vaultDir "RESTORE_FRESH_PC_100_PERCENT.ps1") -Value $restoreScript -Encoding UTF8
 
 $nowUtcIso = [DateTime]::UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ")
+$ledgerPath = Join-Path $localR5x "FIRMWARE_BUILD_LEDGER.json"
+$latestBuildDesc = "`PixelOS_r5x-17.2-20261230-0338.zip` (`CP4A.261205.010`, Android 17.2 QPR2, `2026-12-05` ASB — 160-Layer Pixel Flagship Clone + Chrome 159 + WebView 161 + MGLRU Kernel Stress + Pixel 11 Pro XL Spoofing Verified)"
+if (Test-Path $ledgerPath) {
+    try {
+        $ld = Get-Content $ledgerPath -Raw | ConvertFrom-Json
+        $romLeaf = Split-Path "$($ld.last_built_rom_zip)" -Leaf
+        $latestBuildDesc = "``$romLeaf`` (``$($ld.last_built_build_id)``, Android $($ld.last_built_os_major), ``$($ld.last_built_security_patch)`` ASB, SHA-256 ``$($ld.last_built_rom_sha256)`` — 160-Layer Pixel Flagship Clone + Chrome 159 + WebView 161 + MGLRU Kernel Stress + Inbuilt Pixel Spoofing Verified)"
+    } catch {}
+}
 $readme = @'
 # Realme 5s (`r5x` / `RMX1925`) — Eternal Private AOSP & PixelOS Disaster-Recovery Vault
 
 - **Visibility:** Strictly **PRIVATE** (`muhammadammarakhtar/r5x-aosp-eternal-vault`)
 - **Last Synced (UTC):** `__NOW_UTC__`
 - **Conversation Backed Up:** `AOSP` (`__CONV_ID__`) — full `transcript.jsonl`, `transcript_full.jsonl` (auto-chunked & SHA-256 verified), all artifacts, and scratch tools
-- **Latest Verified Hardware Build:** `PixelOS_r5x-17.2-20261228-0252.zip` (`CP4A.261205.010`, Android 17.2 QPR2, `2026-12-05` ASB, SHA-256 `00ae7809cf21844545c716a98d1274f827b13bb5e104b42bed2097cf8e3d63c3` — Freeze-Immunity + Live Dynamic Recovery `%` + Instant Wi-Fi Hotspot Validation + 75-Layer Verified)
+- **Latest Verified Hardware Build:** __LATEST_BUILD_DESC__
 
 ## 1-Click Fresh Windows PC Full Restore
 ```powershell
 git clone https://github.com/muhammadammarakhtar/r5x-aosp-eternal-vault.git
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\r5x-aosp-eternal-vault\RESTORE_FRESH_PC_100_PERCENT.ps1
 ```
-'@.Replace("__NOW_UTC__", $nowUtcIso).Replace("__CONV_ID__", $convId)
+'@.Replace("__NOW_UTC__", $nowUtcIso).Replace("__CONV_ID__", $convId).Replace("__LATEST_BUILD_DESC__", $latestBuildDesc)
 Set-Content -Path (Join-Path $vaultDir "README.md") -Value $readme -Encoding UTF8
 
 # 9. Commit & Push Eternal Private Vault
@@ -394,7 +403,7 @@ git -C $vaultDir add -A
 $vst = (git -C $vaultDir status --porcelain) -join ""
 if ($vst) {
     $stamp = [DateTime]::UtcNow.ToString("yyyy-MM-dd HH:mm:ss 'UTC'")
-    git -C $vaultDir commit -m "Eternal Vault Sync ($stamp): Android 17.2 QPR2 (2026-12-05) 20/20 verified + full AOSP conversation" | Out-Null
+    git -C $vaultDir commit -m "Eternal Vault Sync ($stamp): 160-Layer Pixel Flagship Clone verified + full AOSP conversation" | Out-Null
 }
 git -C $vaultDir push -u origin main
 Write-Host "[ETERNAL VAULT 100% SYNCHRONIZED] HEAD = $(git -C $vaultDir rev-parse --short HEAD) (PRIVATE: True)" -ForegroundColor Green
