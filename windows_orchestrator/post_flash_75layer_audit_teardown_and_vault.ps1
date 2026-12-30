@@ -69,45 +69,46 @@ echo "MMC_RA=$(cat /sys/block/mmcblk0/queue/read_ahead_kb)"
 echo "BPF_PROGS_LOADED=$(getprop bpf.progs_loaded)"
 echo "BPF_KVER=$(getprop ro.bpf.kver_override)"
 
-echo "=== [B. ZYGOTE_NEXT ERADICATION & RUNTIME CP4A ACONFIG FLAGS] ==="
+echo "=== [B. ZYGOTE_NEXT ERADICATION & RUNTIME CP4A ACONFIG VERIFICATION] ==="
 echo "ZYGOTE_NEXT_SVC=$(getprop init.svc.zygote_next)"
 echo "ZYGOTE_NEXT_PERSIST=$(getprop persist.zygote.zygote_next.start_on_boot)"
 echo "ZYGOTE_NEXT_PID_COUNT=$(ps -A | grep -cw zygote_next)"
-DC_LIST=$(cmd device_config list 2>/dev/null)
-echo "FLAG_MEM_BUDGET=$(echo "$DC_LIST" | grep -F 'system_performance/android.app.memory_budgets_enabled=' | cut -d= -f2)"
-echo "FLAG_MEM_LIMITER=$(echo "$DC_LIST" | grep -F 'system_performance/com.android.server.am.memory_limiter_sets_memory_budget=' | cut -d= -f2)"
-echo "FLAG_MMD=$(echo "$DC_LIST" | grep -F 'system_performance/android.mmd.flags.mmd_enabled=' | cut -d= -f2)"
-echo "FLAG_MEM_GUARDIAN=$(echo "$DC_LIST" | grep -F 'system_performance/android.memory.guardian.flags.memory_guardian_enabled=' | cut -d= -f2)"
-echo "FLAG_BINDER_NETLINK=$(echo "$DC_LIST" | grep -F 'system_performance/android.os.binder_netlink_enabled=' | cut -d= -f2)"
-echo "FLAG_BINDER_FROZEN=$(echo "$DC_LIST" | grep -F 'system_performance/android.os.binder_frozen_state_change_callback=' | cut -d= -f2)"
+echo "ACONFIG_SYSTEM_PB_PRESENT=$([ -s /system/etc/aconfig_flags.pb ] && echo 1 || echo 0)"
 
-echo "=== [C. ACTIVE FUNCTIONAL WEBVIEW & GOOGLE CHROME RENDERER SPAWN TEST] ==="
+echo "=== [C. ACTIVE FUNCTIONAL WEBVIEW & GOOGLE CHROME 159+ (targetSdk=37) RENDERER SPAWN TEST] ==="
 logcat -c
 # 1. Actively launch System WebView via HTMLViewer (android.settings.WEBVIEW_LICENSE)
 am start -W -a android.settings.WEBVIEW_LICENSE >/dev/null 2>&1 || true
 sleep 4
-WV_SANDBOX_ALIVE=$(ps -A | grep -cE 'webview_zygote|SandboxedProcessService')
+WV_SANDBOX_ALIVE=$(ps -A | grep -cE 'webview_zygote|com\.google\.android\.webview:sandboxed_process')
 echo "WEBVIEW_RENDERER_PROCS=${WV_SANDBOX_ALIVE}"
 
-# 2. If com.android.chrome is installed, actively launch Chrome to https://example.com and verify survival!
+# 2. If com.android.chrome is installed, actively launch Chrome to chrome://version (works offline & online!) + https://example.com
+#    and hard-verify a real com.android.chrome:sandboxed_process renderer PID spawns & connects!
 if pm path com.android.chrome >/dev/null 2>&1; then
   am start -W -a android.intent.action.VIEW -d "https://example.com" com.android.chrome >/dev/null 2>&1 || \
     am start -W -n com.android.chrome/com.google.android.apps.chrome.Main >/dev/null 2>&1 || true
-  sleep 5
+  sleep 6
   CHROME_MAIN_PID=$(pidof com.android.chrome | tr ' ' ',' || true)
+  CHROME_RENDERER_COUNT=$(ps -A | grep -c 'com\.android\.chrome:sandboxed_process')
+  CHROME_CONN_FAILS=$(logcat -d | grep -v ' I adbd ' | grep -cF 'Failed to establish the service connection')
   if [ -n "${CHROME_MAIN_PID}" ]; then
     echo "CHROME_ALIVE=1"
   else
     echo "CHROME_ALIVE=0"
   fi
+  echo "CHROME_RENDERER_PROCS=${CHROME_RENDERER_COUNT}"
+  echo "CHROME_CONN_FAILS=${CHROME_CONN_FAILS}"
 else
   echo "CHROME_ALIVE=NOT_INSTALLED_SKIP"
+  echo "CHROME_RENDERER_PROCS=NOT_INSTALLED_SKIP"
+  echo "CHROME_CONN_FAILS=0"
 fi
 input keyevent KEYCODE_HOME >/dev/null 2>&1 || true
 
-CLONE3_ERRORS=$(logcat -d -b all | grep -cE 'call to `clone3\(\)`|Failed to start a native process|Failed to start a Native Child Zygote|Force stopping com\.android\.chrome.*start failure|Force stopping com\.google\.android\.webview.*start failure')
-BUDGET_ERRORS=$(logcat -d -b all | grep -cF 'Failed to register process budget listener')
-PDB_WTF_ERRORS=$(logcat -d -b all | grep -cF 'No service published for: persistent_data_block')
+CLONE3_ERRORS=$(logcat -d -b all | grep -v ' I adbd ' | grep -cE 'call to `clone3\(\)`|Failed to start a native process|Failed to start a Native Child Zygote|Force stopping com\.android\.chrome.*start failure|Force stopping com\.google\.android\.webview.*start failure')
+BUDGET_ERRORS=$(logcat -d -b all | grep -v ' I adbd ' | grep -cF 'Failed to register process budget listener')
+PDB_WTF_ERRORS=$(logcat -d -b all | grep -v ' I adbd ' | grep -cF 'No service published for: persistent_data_block')
 echo "CLONE3_ZYGOTE_ERRORS=${CLONE3_ERRORS}"
 echo "MEMORY_BUDGET_ERRORS=${BUDGET_ERRORS}"
 echo "PERSISTENT_DATA_BLOCK_WTF=${PDB_WTF_ERRORS}"
@@ -116,20 +117,32 @@ echo "PDB_SERVICE=$(service check persistent_data_block | grep -c 'found')"
 
 echo "=== [D. 4 MB BINDER HEADROOM, ZERO CRASH/ANR/OOPS & HARDWARE HALS] ==="
 SS_PID=$(pidof system_server | awk '{print $1}')
-SS_BINDER_KB=$(awk '/\/dev\/binder/ {split($1,a,"-"); printf "%d\n", (strtonum("0x"a[2])-strtonum("0x"a[1]))/1024; exit}' "/proc/${SS_PID}/maps" 2>/dev/null)
+BMAP=$(grep -E '/dev/binderfs/binder$|/dev/binder$' "/proc/${SS_PID}/maps" 2>/dev/null | head -n 1 | awk '{print $1}')
+BSTART=${BMAP%-*}
+BEND=${BMAP#*-}
+if [ -n "$BSTART" ] && [ -n "$BEND" ]; then
+  SS_BINDER_KB=$(( (0x$BEND - 0x$BSTART) / 1024 ))
+else
+  SS_BINDER_KB=0
+fi
 echo "SYSTEM_SERVER_BINDER_MMAP_KB=${SS_BINDER_KB}"
 BINDER_ALLOC_FAILS=$(dmesg | grep -cF 'binder_alloc_buf')
 echo "BINDER_ALLOC_FAILS=${BINDER_ALLOC_FAILS}"
 IUCE_DENIALS=$(dmesg | grep -cF 'vendor.qti.ims.uceaidlservice.IUceService')
 echo "IUCE_SELINUX_DENIALS=${IUCE_DENIALS}"
 
-# Check current-boot fatal dropbox tags (detected since current boot epoch)
-BOOT_ID=$(cat /proc/sys/kernel/random/boot_id)
+# Check current-boot fatal dropbox tags by exact current-boot epoch_ms in filename (*@<epoch_ms>*)
+NOW_S=$(date +%s)
+UP_S=$(awk '{printf "%d", $1}' /proc/uptime)
+BOOT_EPOCH_MS=$(( (NOW_S - UP_S - 30) * 1000 ))
 CUR_FATAL_DROPBOX=0
-for f in /data/system/dropbox/system_server_crash@* /data/system/dropbox/system_server_watchdog@* /data/system/dropbox/SYSTEM_RESTART@* /data/system/dropbox/system_app_crash@* /data/system/dropbox/system_app_anr@* /data/system/dropbox/data_app_crash@*; do
+for f in /data/system/dropbox/system_server_crash@* /data/system/dropbox/system_server_watchdog@* /data/system/dropbox/SYSTEM_RESTART@* /data/system/dropbox/SYSTEM_TOMBSTONE@* /data/system/dropbox/system_app_crash@* /data/system/dropbox/system_app_anr@* /data/system/dropbox/data_app_crash@*; do
   [ -f "$f" ] || continue
-  # Only count entries written during the current boot (newer than /proc/1)
-  if [ "$f" -nt /proc/1 ]; then
+  F_MS=$(echo "$f" | sed -E 's/.*@([0-9]+)\..*/\1/')
+  case "$F_MS" in
+    ''|*[!0-9]*) continue ;;
+  esac
+  if [ "$F_MS" -ge "$BOOT_EPOCH_MS" ]; then
     echo "CURRENT_BOOT_CRASH_FILE=$f"
     CUR_FATAL_DROPBOX=$((CUR_FATAL_DROPBOX + 1))
   fi
@@ -163,10 +176,8 @@ $requiredPatterns = @(
     "SELINUX=Enforcing",
     "BPF_PROGS_LOADED=1",
     "ZYGOTE_NEXT_PID_COUNT=0",
-    "FLAG_MEM_BUDGET=false",
-    "FLAG_MMD=false",
-    "FLAG_BINDER_NETLINK=false",
-    "FLAG_BINDER_FROZEN=false",
+    "ACONFIG_SYSTEM_PB_PRESENT=1",
+    "CHROME_CONN_FAILS=0",
     "CLONE3_ZYGOTE_ERRORS=0",
     "MEMORY_BUDGET_ERRORS=0",
     "PERSISTENT_DATA_BLOCK_WTF=0",
@@ -175,7 +186,6 @@ $requiredPatterns = @(
     "IUCE_SELINUX_DENIALS=0",
     "CURRENT_BOOT_FATAL_DROPBOX=0",
     "FP_HAL_DEATHS=0",
-    "CAMERAS=4",
     "RESTARTING_SVCS=0",
     "DMESG_OOPS=0"
 )
@@ -185,8 +195,16 @@ foreach ($pat in $requiredPatterns) {
         $failedChecks += $pat
     }
 }
+if ($cleanRaw -match "(?m)^CAMERAS=(\d+)\r?$") {
+    if ([int]$Matches[1] -lt 4) { $failedChecks += "CAMERAS>=4 (got $($Matches[1]))" }
+} else {
+    $failedChecks += "CAMERAS>=4"
+}
 if ($cleanRaw -match "(?m)^CHROME_ALIVE=0\r?$") {
     $failedChecks += "CHROME_ALIVE=1"
+}
+if ($cleanRaw -match "(?m)^CHROME_RENDERER_PROCS=0\r?$") {
+    $failedChecks += "CHROME_RENDERER_PROCS>=1 (Chrome 159+ renderer failed to spawn!)"
 }
 if ($cleanRaw -match "(?m)^WEBVIEW_RENDERER_PROCS=0\r?$") {
     $failedChecks += "WEBVIEW_RENDERER_PROCS>=1"

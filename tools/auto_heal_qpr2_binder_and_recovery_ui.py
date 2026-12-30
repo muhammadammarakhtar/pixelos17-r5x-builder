@@ -791,24 +791,82 @@ def heal_cp4a_aconfig_flags_with_bp(work_dir: pathlib.Path) -> None:
 def heal_linux414_native_zygote_and_webview(work_dir: pathlib.Path) -> None:
     """
     Permanently eradicate Android 17 QPR2+ zygote_next (Rust Native Zygote clone3() ENOSYS)
-    force-stops on Linux < 5.3 (Realme 5s Linux 4.14.357), while triggering Chromium 159+
-    (Google Chrome & Android System WebView) built-in Java SandboxedProcessService0 fallback:
-      1. ActiveServices.retrieveServiceLocked: return null for ServiceInfo.FLAG_NATIVE_SERVICE
-         so Context.bindService(NativeOnlySandboxedProcessService0) cleanly returns false and
-         Chromium immediately binds Java SandboxedProcessService0 via AppZygote / WebViewZygote.
+    failures on Linux < 5.3 (Realme 5s Linux 4.14.357), while making Chromium 159+ (targetSdk=37,
+    Google Chrome & Android System WebView) spawn Java Zygote renderers transparently:
+      1. ActiveServices.retrieveServiceLocked: Chromium 159+ (targetSdk=37) binds to
+         NativeOnlySandboxedProcessService0/1 (FLAG_NATIVE_SERVICE, no Java class) with
+         mFallbackServiceName=null (so returning null causes 'Failed to establish the service
+         connection' without rebinding). Every Chromium APK ships a 1-to-1 Java Zygote sibling
+         (SandboxedProcessService0/1). Transparently remap NativeOnly* -> Java sibling at entry
+         of retrieveServiceLocked() (preserving origComp as aliasComponent for client callbacks),
+         and reject any remaining unmapped FLAG_NATIVE_SERVICE cleanly.
       2. ServiceRecord, HostingRecord, AppZygote, WebViewZygote, NativeZygoteProcess: force all
-         native zygote flags false & make prewarmNativeZygote() a no-op so zygote_next is never
-         started and persist.zygote.zygote_next.start_on_boot is never set to true.
+         native zygote flags false & make prewarmNativeZygote() a no-op.
+      3. system/zygote/zygote/zygote_next64.rc & zygote_next32.rc: mark service zygote_next
+         disabled and force persist.zygote.zygote_next.start_on_boot=false as u:r:init:s0 so
+         zygote_next never spawns even as an idle process.
     """
+    import subprocess
     marker = "R5X_LINUX414_NO_CLONE3_NATIVE_ZYGOTE"
+    v2_marker = "R5X_LINUX414_NATIVEONLY_JAVA_SIBLING_REMAP_V2"
 
     # 1. ActiveServices.java
     as_p = work_dir / "frameworks/base/services/core/java/com/android/server/am/ActiveServices.java"
     if not as_p.is_file():
         fail(f"Missing {as_p}")
     as_txt = as_p.read_text(encoding="utf-8")
-    if marker not in as_txt:
-        as_tgt = (
+    if v2_marker not in as_txt:
+        if marker in as_txt:
+            subprocess.run(
+                ["git", "-C", str(work_dir / "frameworks/base"), "checkout", "--",
+                 "services/core/java/com/android/server/am/ActiveServices.java"],
+                check=True,
+            )
+            as_txt = as_p.read_text(encoding="utf-8")
+
+        alias_tgt = (
+            "        // See if the intent refers to an alias. If so, update the intent with the target component\n"
+            "        // name. `resolution` will contain the alias component name, which we need to return\n"
+            "        // to the client.\n"
+            "        final ComponentAliasResolver.Resolution<ComponentName> resolution =\n"
+            "                mAm.mComponentAliasResolver.resolveService(service, resolvedType,\n"
+            "                        /* match flags */ 0, userId, callingUid);"
+        )
+        alias_rep = (
+            f"        // {v2_marker} ({marker}):\n"
+            "        // Transparently remap Chromium 159+ (targetSdk=37) NativeOnly* isolated services\n"
+            "        // to their 1-to-1 Java Zygote sibling (e.g. SandboxedProcessService0/1) before\n"
+            "        // ServiceMap lookup, preserving origComp as aliasComponent for client callbacks.\n"
+            "        ComponentName nativeOnlyAlias = null;\n"
+            "        final ComponentName origComp = service != null ? service.getComponent() : null;\n"
+            "        if (origComp != null && origComp.getClassName() != null\n"
+            '                && origComp.getClassName().contains("NativeOnly")) {\n'
+            "            final ComponentName javaSiblingComp = new ComponentName(\n"
+            "                    origComp.getPackageName(),\n"
+            '                    origComp.getClassName().replace("NativeOnly", ""));\n'
+            "            final Intent probeIntent = new Intent(service);\n"
+            "            probeIntent.setComponent(javaSiblingComp);\n"
+            "            final ResolveInfo sibInfo = mAm.getPackageManagerInternal().resolveService(\n"
+            "                    probeIntent, resolvedType, ActivityManagerService.STOCK_PM_FLAGS,\n"
+            "                    userId, callingUid, callingPid);\n"
+            "            if (sibInfo != null && sibInfo.serviceInfo != null\n"
+            "                    && (sibInfo.serviceInfo.flags & ServiceInfo.FLAG_NATIVE_SERVICE) == 0) {\n"
+            "                nativeOnlyAlias = origComp;\n"
+            "                service.setComponent(javaSiblingComp);\n"
+            '                Slog.i(TAG_SERVICE, "Remapped NativeOnly service to Java Zygote sibling: "\n'
+            '                        + origComp + " -> " + javaSiblingComp);\n'
+            "            }\n"
+            "        }\n\n"
+            + alias_tgt
+            + "\n        final ComponentName resolvedAlias =\n"
+            "                (resolution != null && resolution.getAlias() != null)\n"
+            "                        ? resolution.getAlias() : nativeOnlyAlias;"
+        )
+
+        ret_tgt = "return new ServiceLookupResult(r, resolution.getAlias());"
+        ret_rep = "return new ServiceLookupResult(r, resolvedAlias);"
+
+        sinfo_tgt = (
             "                ServiceInfo sInfo = rInfo != null ? rInfo.serviceInfo : null;\n"
             "                if (sInfo == null) {\n"
             '                    Slog.w(TAG_SERVICE, "Unable to start service " + service + " U=" + userId +\n'
@@ -816,22 +874,42 @@ def heal_linux414_native_zygote_and_webview(work_dir: pathlib.Path) -> None:
             "                    return null;\n"
             "                }"
         )
-        as_rep = (
-            as_tgt
+        sinfo_rep = (
+            sinfo_tgt
             + "\n                if ((sInfo.flags & ServiceInfo.FLAG_NATIVE_SERVICE) != 0) {\n"
-            + f"                    // {marker}: Linux 4.14 lacks clone3() for zygote_next;\n"
-            + "                    // returning null causes Context.bindService() to return false cleanly so\n"
-            + "                    // Chrome/WebView 159+ immediately fall back to Java SandboxedProcessService0.\n"
-            + '                    Slog.i(TAG_SERVICE, "Rejecting FLAG_NATIVE_SERVICE for Java Zygote fallback: " + service);\n'
-            + "                    return null;\n"
-            + "                }"
+            '                    Slog.w(TAG_SERVICE, "Rejecting unmapped FLAG_NATIVE_SERVICE on Linux 4.14: " + service);\n'
+            "                    return null;\n"
+            "                }"
         )
-        if as_tgt not in as_txt:
-            fail("ActiveServices.java retrieveServiceLocked sInfo pattern mismatch!")
-        as_p.write_text(as_txt.replace(as_tgt, as_rep, 1), encoding="utf-8", newline="\n")
-        print("[AUTO-HEAL NATIVE ZYGOTE] Patched ActiveServices.retrieveServiceLocked for Chrome/WebView Java fallback!")
+
+        if alias_tgt not in as_txt or as_txt.count(ret_tgt) != 2 or sinfo_tgt not in as_txt:
+            fail("ActiveServices.java V2 retrieveServiceLocked pattern mismatch!")
+        as_txt = as_txt.replace(alias_tgt, alias_rep, 1)
+        as_txt = as_txt.replace(ret_tgt, ret_rep)
+        as_txt = as_txt.replace(sinfo_tgt, sinfo_rep, 1)
+        as_p.write_text(as_txt, encoding="utf-8", newline="\n")
+        print("[AUTO-HEAL NATIVE ZYGOTE V2] Patched ActiveServices.retrieveServiceLocked NativeOnly -> Java Zygote sibling remap!")
     else:
-        print("[NATIVE ZYGOTE GATE] ActiveServices.java already patched.")
+        print("[NATIVE ZYGOTE V2 GATE] ActiveServices.java already patched.")
+
+    # 1b. system/zygote/zygote/zygote_next64.rc & zygote_next32.rc
+    for rc_name in ("zygote_next64.rc", "zygote_next32.rc"):
+        zn_rc = work_dir / "system/zygote/zygote" / rc_name
+        if zn_rc.is_file():
+            rc_txt = zn_rc.read_text(encoding="utf-8")
+            if marker not in rc_txt:
+                rc_new = (
+                    f"# {marker}: disabled permanently on Linux 4.14 (lacks clone3)\n"
+                    "service zygote_next /system/bin/zygote_next --name zygote_next --species /system/lib64/libzygote_species_android_native.so --log-level INFO --arg-buf-padding xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n"
+                    "    disabled\n"
+                    "    socket zygote_next seqpacket 660 root system\n"
+                    "    onrestart setprop zygote.zygote_next.server_ready false\n\n"
+                    "on boot\n"
+                    "    setprop persist.zygote.zygote_next.start_on_boot false\n"
+                    "    stop zygote_next\n"
+                )
+                zn_rc.write_text(rc_new, encoding="utf-8", newline="\n")
+                print(f"[AUTO-HEAL NATIVE ZYGOTE V2] Disabled {rc_name} as system init!")
 
     # 2. ServiceRecord.java
     sr_p = work_dir / "frameworks/base/services/core/java/com/android/server/am/ServiceRecord.java"

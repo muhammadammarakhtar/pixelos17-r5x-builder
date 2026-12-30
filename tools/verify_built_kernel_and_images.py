@@ -117,12 +117,17 @@ def main() -> int:
     found_fallback_str = False
     with zipfile.ZipFile(svc_jar) as zf:
         for zn in zf.namelist():
-            if zn.endswith(".dex") and b"Rejecting FLAG_NATIVE_SERVICE for Java Zygote fallback: " in zf.read(zn):
+            if zn.endswith(".dex") and b"Remapped NativeOnly service to Java Zygote sibling: " in zf.read(zn):
                 found_fallback_str = True
                 break
     if not found_fallback_str:
-        fail("services.jar missing ActiveServices FLAG_NATIVE_SERVICE -> Java Zygote fallback (Chrome/WebView 159+ would crash)!")
-    print("[CHROME/WEBVIEW 159+ JAVA ZYGOTE FALLBACK GATE PASSED] services.jar DEX verified!")
+        fail("services.jar missing ActiveServices V2 NativeOnly -> Java Zygote sibling remap (Chrome/WebView 159+ renderer would fail to connect)!")
+    zn64_rc = prod / "system" / "etc" / "init" / "zygote_next64.rc"
+    if zn64_rc.is_file():
+        znt = zn64_rc.read_text(encoding="utf-8", errors="ignore")
+        if "start zygote_next" in znt or "disabled" not in znt:
+            fail("system/etc/init/zygote_next64.rc still starts zygote_next on boot!")
+    print("[CHROME/WEBVIEW 159+ V2 JAVA ZYGOTE SIBLING REMAP & ZYGOTE_NEXT DISABLE GATE PASSED] services.jar DEX & zygote_next64.rc verified!")
 
     vend_prop = prod / "vendor" / "build.prop"
     if vend_prop.is_file():
