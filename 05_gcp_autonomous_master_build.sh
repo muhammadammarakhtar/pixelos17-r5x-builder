@@ -499,24 +499,36 @@ REC_SIDELOAD_ZIP="${PRODUCT_OUT}/PixelOS_r5x-17.0-Recovery-Sideload.zip"
 
 STAGE_REC="${TMPDIR}/rec_zip_stage"
 rm -rf "${STAGE_REC}"
-mkdir -p "${STAGE_REC}/META-INF/com/google/android"
+mkdir -p "${STAGE_REC}/META-INF/com/google/android" "${STAGE_REC}/META-INF/com/android"
 cp -f "${PRODUCT_OUT}/recovery.img" "${STAGE_REC}/recovery.img"
 cp -f "${PRODUCT_OUT}/vbmeta.img" "${STAGE_REC}/vbmeta.img"
 echo "# Shell update-binary installer" > "${STAGE_REC}/META-INF/com/google/android/updater-script"
+cat << EOF > "${STAGE_REC}/META-INF/com/android/metadata"
+ota-type=BLOCK
+pre-device=r5x
+post-timestamp=$(date +%s)
+EOF
 
 cat << 'EOF' > "${STAGE_REC}/META-INF/com/google/android/update-binary"
-#!/sbin/sh
+#!/system/bin/sh
 OUTFD="/proc/self/fd/$2"
 ZIPFILE="$3"
 ui_print() { echo "ui_print $1" > "$OUTFD"; echo "ui_print" > "$OUTFD"; }
 ui_print "=== PixelOS Android 17 Recovery + vbmeta Updater (r5x) ==="
 mkdir -p /tmp/pos17_rec
 unzip -o "$ZIPFILE" recovery.img vbmeta.img -d /tmp/pos17_rec || exit 1
+EXP_VB=$(sha256sum /tmp/pos17_rec/vbmeta.img | awk '{print $1}')
+EXP_RC=$(sha256sum /tmp/pos17_rec/recovery.img | awk '{print $1}')
+VB_LEN=$(wc -c < /tmp/pos17_rec/vbmeta.img | tr -d ' ')
+RC_LEN=$(wc -c < /tmp/pos17_rec/recovery.img | tr -d ' ')
 dd if=/tmp/pos17_rec/vbmeta.img of=/dev/block/bootdevice/by-name/vbmeta bs=4096 || exit 1
 dd if=/tmp/pos17_rec/recovery.img of=/dev/block/bootdevice/by-name/recovery bs=1048576 || exit 1
 sync
+GOT_VB=$(head -c "$VB_LEN" /dev/block/bootdevice/by-name/vbmeta | sha256sum | awk '{print $1}')
+GOT_RC=$(head -c "$RC_LEN" /dev/block/bootdevice/by-name/recovery | sha256sum | awk '{print $1}')
 rm -rf /tmp/pos17_rec
-ui_print "=== Recovery Updated Successfully! ==="
+[ "$EXP_VB" = "$GOT_VB" ] && [ "$EXP_RC" = "$GOT_RC" ] || { ui_print "ERROR: Partition read-back SHA-256 mismatch!"; exit 1; }
+ui_print "=== Recovery + vbmeta Updated & SHA-256 Read-Back Verified! ==="
 exit 0
 EOF
 chmod 0755 "${STAGE_REC}/META-INF/com/google/android/update-binary"

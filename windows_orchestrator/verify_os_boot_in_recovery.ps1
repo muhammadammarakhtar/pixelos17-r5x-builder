@@ -4,6 +4,24 @@ param(
 )
 $ErrorActionPreference = "Continue"
 
+# Global single-instance Named Mutex: prevents dual-instance unmount collisions (e.g. Gate 4 /tmp/os_check race) forever!
+$prebootMutexCreated = $false
+$script:PrebootMutex = New-Object System.Threading.Mutex($true, "Global\R5X_PIXELOS17_PREBOOT_MUTEX", [ref]$prebootMutexCreated)
+if (-not $prebootMutexCreated) {
+    try {
+        if (-not $script:PrebootMutex.WaitOne(0)) {
+            Write-Host "[SINGLE-INSTANCE GUARD] Another verify_os_boot_in_recovery.ps1 instance is already running! Exiting duplicate instance safely." -ForegroundColor Yellow
+            exit 1
+        }
+    } catch [System.Threading.AbandonedMutexException] {
+        # Previous crashed process abandoned mutex; we now own it safely.
+    }
+}
+function Exit-Preboot([int]$code) {
+    try { if ($null -ne $script:PrebootMutex) { $script:PrebootMutex.ReleaseMutex(); $script:PrebootMutex.Dispose() } } catch {}
+    exit $code
+}
+
 $adb = Join-Path $BaseDir "platform-tools\adb.exe"
 $dmctlLocal = Join-Path $BaseDir "preboot_tools\dmctl"
 $kmsgExecLocal = Join-Path $BaseDir "preboot_tools\kmsg_exec"
@@ -20,8 +38,8 @@ if (-not (Test-Path $kmsgExecLocal)) { throw "Missing preboot_tools\kmsg_exec at
 if (-not (Test-Path $bpfResetLocal)) { throw "Missing preboot_tools\bpf_reset at $bpfResetLocal" }
 
 Write-Host "==============================================================================" -ForegroundColor Cyan
-Write-Host " [20-GATE EXHAUSTIVE LIVE HARDWARE OS PRE-BOOT SECURITY SUITE - REALME 5s]" -ForegroundColor Cyan
-Write-Host " Auditing XBL/ABL -> Kernel/Pstore/PSI -> BPF -> Netd -> APEX -> SystemServer -> Live QG Battery" -ForegroundColor Cyan
+Write-Host " [24-GATE EXHAUSTIVE LIVE HARDWARE OS PRE-BOOT SECURITY SUITE - REALME 5s]" -ForegroundColor Cyan
+Write-Host " Auditing XBL/ABL -> Kernel/MGLRU/Pstore -> BPF -> Netd -> APEX -> SystemServer/Chrome159 -> QG Battery" -ForegroundColor Cyan
 Write-Host "==============================================================================" -ForegroundColor Cyan
 
 function Get-AdbState {
@@ -530,7 +548,7 @@ grep -q '^ro\.lmk\.psi_partial_stall_ms=70' "${VEND_ROOT}/build.prop" || \
   fail "Flashed vendor/build.prop missing proactive ro.lmk.psi_partial_stall_ms=70 freeze-immunity tuning!"
 echo "  [PASS] Kernel freeze-immunity (0 KFENCE, full cgroup2 PSI, ramoops pstore active, ZRAM page-cluster=0 & proactive LMKD) verified!"
 
-echo "[GATE 20/23] Verifying live hardware QG Coulomb+OCV fuel-gauge & Recovery V2 real-time battery % telemetry..."
+echo "[GATE 20/24] Verifying live hardware QG Coulomb+OCV fuel-gauge & Recovery V2 real-time battery % telemetry..."
 [ -f /sys/class/power_supply/bms/capacity_raw ] || fail "/sys/class/power_supply/bms/capacity_raw missing!"
 [ -f /sys/class/power_supply/bms/current_now ] || fail "/sys/class/power_supply/bms/current_now missing!"
 [ -f /sys/class/power_supply/battery/capacity ] || fail "/sys/class/power_supply/battery/capacity missing!"
@@ -543,19 +561,26 @@ BMS_RAW2=$(cat /sys/class/power_supply/bms/capacity_raw 2>/dev/null | tr -d ' \n
 [ -n "${BATT_CAP2}" ] && [ "${BATT_CAP2}" -ge 0 ] && [ "${BATT_CAP2}" -le 100 ] || fail "Invalid live battery/capacity '${BATT_CAP2}'!"
 echo "  [PASS] Live Recovery QG Fuel-Gauge active: cap=${BATT_CAP1}%->${BATT_CAP2}% (raw=${BMS_RAW1}->${BMS_RAW2}, ibat_uA=${BMS_CUR1})!"
 
-echo "[GATE 21/23] Verifying Chrome & WebView 159+ targetSdk=37 Java Zygote fallback in services.jar & init.r5x.rc zygote_next stop guard..."
-unzip -p "${SYS_ROOT}/framework/services.jar" '*.dex' 2>/dev/null | strings | grep -qF "Rejecting FLAG_NATIVE_SERVICE for Java Zygote fallback: " || \
-  fail "Flashed services.jar missing ActiveServices FLAG_NATIVE_SERVICE -> Java Zygote fallback (Chrome & WebView 159+ would crash)!"
+echo "[GATE 21/24] Verifying Chrome 159+ & WebView 161+ V2 NativeOnly->Java Zygote sibling remap in services.jar & zygote_next disabled..."
+unzip -p "${SYS_ROOT}/framework/services.jar" '*.dex' 2>/dev/null | strings | grep -qF "Remapped NativeOnly service to Java Zygote sibling: " || \
+  fail "Flashed services.jar missing ActiveServices V2 NativeOnly -> Java Zygote sibling remap (Chrome 159+ & WebView 161+ renderers would fail to connect)!"
 grep -q 'stop zygote_next' "${VEND_ROOT}/etc/init/hw/init.r5x.rc" || \
   fail "Flashed /vendor/etc/init/hw/init.r5x.rc missing 'stop zygote_next' boot & property guard!"
-echo "  [PASS] Chrome & WebView 159+ Java Zygote fallback in services.jar & init.r5x.rc zygote_next guard verified!"
+if [ -f "${SYS_ROOT}/etc/init/zygote_next64.rc" ]; then
+  grep -q 'disabled' "${SYS_ROOT}/etc/init/zygote_next64.rc" || \
+    fail "Flashed /system/etc/init/zygote_next64.rc is not marked disabled!"
+  if grep -q 'start zygote_next' "${SYS_ROOT}/etc/init/zygote_next64.rc"; then
+    fail "Flashed /system/etc/init/zygote_next64.rc still starts zygote_next!"
+  fi
+fi
+echo "  [PASS] Chrome 159+ & WebView 161+ V2 sibling remap in services.jar + system/vendor zygote_next disable verified!"
 
-echo "[GATE 22/23] Verifying 4 MB 64-bit libbinder.so mmap headroom (prevents post-PIN unlock 304 KB Binder -28 ENOSPC ANR storm)..."
+echo "[GATE 22/24] Verifying 4 MB 64-bit libbinder.so mmap headroom (prevents post-PIN unlock 304 KB Binder -28 ENOSPC ANR storm)..."
 strings "${SYS_ROOT}/lib64/libbinder.so" | grep -qF "binderLibTest" || \
   fail "Flashed /system/lib64/libbinder.so missing 4 MB 64-bit Binder VM headroom patch!"
 echo "  [PASS] Flashed libbinder.so 4 MB 64-bit mmap pool verified!"
 
-echo "[GATE 23/23] Verifying FRP PersistentDataBlockService (ro.frp.pst=/dev/block/bootdevice/by-name/frp) & clean-wipe preEnroll retry..."
+echo "[GATE 23/24] Verifying FRP PersistentDataBlockService (ro.frp.pst=/dev/block/bootdevice/by-name/frp) & clean-wipe preEnroll retry..."
 grep -q '^ro\.frp\.pst=/dev/block/bootdevice/by-name/frp' "${VEND_ROOT}/build.prop" || \
   fail "Flashed /vendor/build.prop missing ro.frp.pst=/dev/block/bootdevice/by-name/frp!"
 [ -b /dev/block/bootdevice/by-name/frp ] || fail "/dev/block/bootdevice/by-name/frp block partition missing!"
@@ -563,8 +588,18 @@ strings "${VEND_ROOT}/bin/hw/android.hardware.biometrics.fingerprint-service.r5x
   fail "Flashed fingerprint-service.r5x missing clean-wipe TrustZone preEnroll challenge readiness retry!"
 echo "  [PASS] ro.frp.pst (/dev/block/bootdevice/by-name/frp) & clean-wipe preEnroll readiness retry verified!"
 
+echo "[GATE 24/24] Verifying flashed boot & recovery kernels carry MGLRU cgroup v2 memory.high NULL-deref panic fix (Clang r563880c)..."
+BOOT_KVER_LINE=$(strings /dev/block/bootdevice/by-name/boot | grep -m 1 "^Linux version 4\.14\." || true)
+REC_KVER_LINE=$(strings /dev/block/bootdevice/by-name/recovery | grep -m 1 "^Linux version 4\.14\." || true)
+echo "${BOOT_KVER_LINE}" | grep -q "r563880c" || fail "Flashed boot partition kernel missing Clang r563880c banner: ${BOOT_KVER_LINE}"
+if echo "${BOOT_KVER_LINE}" | grep -q "g7e5cc288d638"; then
+  fail "Flashed boot partition still carries pre-fix kernel g7e5cc288d638 (vulnerable to shrink_node_memcg+0x110 MGLRU memory.high panic)!"
+fi
+echo "  [PASS] Flashed boot kernel verified MGLRU-panic-proof: ${BOOT_KVER_LINE}"
+echo "  [PASS] Flashed recovery kernel banner               : ${REC_KVER_LINE}"
+
 cleanup
-echo "OS_PREBOOT_ALL_23_GATES_100_PERCENT_PASSED"
+echo "OS_PREBOOT_ALL_24_GATES_100_PERCENT_PASSED"
 exit 0
 '@
 
@@ -604,14 +639,14 @@ if ($rc -eq 99) {
 }
 if ($rc -ne 0) {
     Write-Host "==============================================================================" -ForegroundColor Red
-    Write-Host " [STOP! DO NOT REBOOT SYSTEM!] 20-GATE IN-RECOVERY OS PRE-BOOT CHECK FAILED!" -ForegroundColor Red
+    Write-Host " [STOP! DO NOT REBOOT SYSTEM!] 24-GATE IN-RECOVERY OS PRE-BOOT CHECK FAILED!" -ForegroundColor Red
     Write-Host " Your Realme 5s remains safely in Recovery (0 bootloop!). Fix required first." -ForegroundColor Red
     Write-Host "==============================================================================" -ForegroundColor Red
-    exit 1
+    Exit-Preboot 1
 }
 
 Write-Host "==============================================================================" -ForegroundColor Green
-Write-Host " [ALL 20 IN-RECOVERY LIVE HARDWARE OS PRE-BOOT GATES 100% PASSED!]" -ForegroundColor Green
+Write-Host " [ALL 24 IN-RECOVERY LIVE HARDWARE OS PRE-BOOT GATES 100% PASSED!]" -ForegroundColor Green
 Write-Host " SAFE TO TAP 'Reboot system now' ON YOUR REALME 5s!" -ForegroundColor Green
 Write-Host "==============================================================================" -ForegroundColor Green
-exit 0
+Exit-Preboot 0

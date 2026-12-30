@@ -3,7 +3,11 @@ title Realme 5s (r5x) - PixelOS 17 CLEAN FLASH Automated Installer
 color 0A
 set ADB="C:\r5x_pixelos17\platform-tools\adb.exe"
 set REC_ZIP="C:\r5x_pixelos17\PixelOS_r5x-17.0-Recovery-Sideload.zip"
-set ROM_ZIP="C:\r5x_pixelos17\PixelOS_r5x-17.2-20261225-1548.zip"
+set ROM_ZIP="C:\r5x_pixelos17\PixelOS_r5x-17.2-20261230-0338.zip"
+
+REM Block piped/background non-interactive launches and concurrent adb sideload USB collisions!
+powershell.exe -NoProfile -Command "if ([Console]::IsInputRedirected) { Write-Host '[BLOCKED] Interactive CMD window required (manual user flash only; background/piped execution forbidden)!' -ForegroundColor Red; exit 2 }; $dups = Get-CimInstance Win32_Process -Filter \"Name='adb.exe'\" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -match 'sideload' }; if ($dups) { Write-Host '[BLOCKED] Another adb.exe sideload is already running! Close duplicate terminal first to prevent USB transport collision.' -ForegroundColor Red; exit 3 }"
+if errorlevel 1 exit /b 1
 
 echo ==============================================================================
 echo  PixelOS Android 17.2 QPR2 (2026-12-05 ASB + Pixel GMS 17.2) - CLEAN FLASH
@@ -28,6 +32,11 @@ if errorlevel 1 (
 )
 echo [FOUND] Flashing Updated PixelOS 17 Recovery + vbmeta...
 %ADB% sideload %REC_ZIP%
+if errorlevel 1 (
+    echo [ABORTED] Recovery sideload did NOT finish cleanly ^(USB transport interrupted^)! Stay in Recovery and re-run.
+    pause
+    exit /b 1
+)
 
 echo.
 echo ==============================================================================
@@ -47,11 +56,16 @@ if errorlevel 1 (
 )
 echo [FOUND] Clean-flashing %ROM_ZIP%...
 %ADB% sideload %ROM_ZIP%
+if errorlevel 1 (
+    echo [ABORTED] ROM sideload did NOT finish cleanly ^(USB transport interrupted^)! Stay in Recovery -- DO NOT reboot system yet; re-run sideload.
+    pause
+    exit /b 1
+)
 
 echo.
 echo ==============================================================================
-echo STEP 3 OF 4: MANDATORY IN-RECOVERY LIVE HARDWARE OS PRE-BOOT CHECK
-echo  (Verifies newly flashed OS, BPF, cgroup2, SELinux ^& HALs BEFORE rebooting!)
+echo STEP 3 OF 4: MANDATORY 24-GATE IN-RECOVERY LIVE HARDWARE OS PRE-BOOT CHECK
+echo  (Verifies newly flashed OS, Kernel MGLRU, BPF, Chrome 159 ^& HALs BEFORE rebooting!)
 echo ==============================================================================
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\r5x_pixelos17\verify_os_boot_in_recovery.ps1" "C:\r5x_pixelos17"
 if errorlevel 1 (
@@ -68,6 +82,7 @@ echo  2. Tap: Reboot system now!
 echo  First clean boot takes ~3-5 minutes to reach the "Hi there" PixelOS setup screen.
 echo ==============================================================================
 pause
+
 
 
 
