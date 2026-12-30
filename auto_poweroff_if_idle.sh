@@ -15,7 +15,7 @@ touch "$HOME/.last_agent_activity"
 
 while true; do
   sleep 60
-  if tmux has-session -t pos17 2>/dev/null || pgrep -fa '05_gcp_autonomous_master_build|siso|ninja|soong_ui|scp|sftp-server' >/dev/null 2>&1; then
+  if tmux has-session -t pos17 2>/dev/null || pgrep -fa '05_gcp_autonomous_master_build|siso|ninja|soong_ui|scp|sftp-server|tail -c \+' >/dev/null 2>&1; then
     touch "$HOME/.last_agent_activity"
     continue
   fi

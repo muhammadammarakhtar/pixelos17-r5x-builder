@@ -69,7 +69,16 @@ if ($vmStatus -eq "STAGING" -or $vmStatus -eq "PROVISIONING") {
 }
 
 if ($vmStatus -eq "TERMINATED" -or $vmStatus -eq "STOPPING" -or $vmStatus -eq "STOPPED") {
-    Write-Host "[Cloud Auto-Saved] pixelos17-monster is $vmStatus (INR 0/hr compute cost -- 100% progress preserved on disk). Waiting for VM start / ROM download..." -ForegroundColor Yellow
+    $orchLog = "C:\r5x_pixelos17\live_orchestrator.log"
+    $done = ((Test-Path $orchLog) -and (((Get-Content $orchLog -Tail 8) -join "`n") -match "ALL_CLOUD_WORK_AND_TEARDOWN_100_PERCENT_COMPLETE"))
+    if (-not $done -and ($vmStatus -eq "TERMINATED" -or $vmStatus -eq "STOPPED")) {
+        $active = Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -match "run_full_gcp_build_pipeline\.ps1|resume_monitor_and_teardown\.ps1" }
+        if (-not $active -and (Test-Path "C:\r5x_pixelos17\resume_monitor_and_teardown.ps1")) {
+            Write-Host "[Auto-Resume] Spawning resume_monitor_and_teardown.ps1 to wake VM & stream completed deliverables..." -ForegroundColor Green
+            Start-Process -WindowStyle Hidden powershell.exe -ArgumentList "-NoProfile","-ExecutionPolicy","Bypass","-File","C:\r5x_pixelos17\resume_monitor_and_teardown.ps1"
+        }
+    }
+    Write-Host "[Cloud Auto-Saved] pixelos17-monster is $vmStatus (INR 0/hr compute cost -- 100% progress preserved on disk). Resuming VM / ROM download..." -ForegroundColor Yellow
     exit 23
 }
 

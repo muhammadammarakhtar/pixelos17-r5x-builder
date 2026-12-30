@@ -230,6 +230,7 @@ while ($true) {
 
 Set-Content -Path $finFlag -Value "COMPLETE" -Encoding Ascii
 Wait-For-LocalInternet
+& ssh.exe -n @sshOpts "ammar_gcp_pixelos@$ip" "pkill -f '[a]uto_poweroff' || true" 2>$null
 $prodOut = (& ssh.exe -n @sshOpts "ammar_gcp_pixelos@$ip" "if [ -f /ssd_out/target/product/r5x/SHA256SUMS.txt ]; then echo /ssd_out/target/product/r5x; else echo /mnt/srcdisk/pixelos17/out/target/product/r5x; fi").Trim()
 $finalWatchdog = (& ssh.exe -n @sshOpts "ammar_gcp_pixelos@$ip" "cat ~/credit_watchdog.status 2>/dev/null") -join " "
 Log "[Download] Output Dir: $prodOut | Final Credit Watchdog: $finalWatchdog"

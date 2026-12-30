@@ -34,5 +34,6 @@ timeout /t 2 >nul
 goto wait_for_vm
 
 :show_download_teardown
+powershell.exe -NoProfile -Command "$log='C:\r5x_pixelos17\live_orchestrator.log'; $done=((Test-Path $log) -and (((Get-Content $log -Tail 8) -join \"`n\") -match 'ALL_CLOUD_WORK_AND_TEARDOWN_100_PERCENT_COMPLETE')); if (-not $done) { $active = Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -match 'run_full_gcp_build_pipeline\.ps1|resume_monitor_and_teardown\.ps1' }; if (-not $active) { Start-Process -WindowStyle Hidden powershell.exe -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','C:\r5x_pixelos17\resume_monitor_and_teardown.ps1' } }"
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\r5x_pixelos17\live_local_dashboard.ps1"
 pause
