@@ -24,7 +24,17 @@ Remove-Item -Force $ipFile, $finFlag, $orchLog -ErrorAction SilentlyContinue
 function Log($msg) {
     $line = "[$(Get-Date -Format 'HH:mm:ss')] $msg"
     Write-Host $line
-    Add-Content -Path $orchLog -Value $line -Encoding UTF8
+    for ($try = 0; $try -lt 5; $try++) {
+        try {
+            $fsLog = New-Object System.IO.FileStream($orchLog, [System.IO.FileMode]::Append, [System.IO.FileAccess]::Write, [System.IO.FileShare]::ReadWrite)
+            $swLog = New-Object System.IO.StreamWriter($fsLog, [System.Text.Encoding]::UTF8)
+            $swLog.WriteLine($line)
+            $swLog.Flush()
+            $swLog.Dispose()
+            $fsLog.Dispose()
+            break
+        } catch { Start-Sleep -Milliseconds 40 }
+    }
 }
 
 function Wait-For-LocalInternet {
@@ -499,3 +509,4 @@ if (Test-Path $preFlashGate) {
     }
 }
 Log "Verified ROM ready at: $destDir\$newRom"
+Log "=== ALL_CLOUD_WORK_AND_TEARDOWN_100_PERCENT_COMPLETE ==="

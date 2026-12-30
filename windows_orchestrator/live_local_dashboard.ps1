@@ -49,17 +49,25 @@ while ($true) {
     }
     $romPath = Join-Path $destDir $romName
 
-    # Parse expected ROM MB from live_orchestrator.log
-    $totalRomMB = 2791.3
-    if (Test-Path $orchLog) {
-        $mLine = Select-String -Path $orchLog -Pattern "Downloading $([regex]::Escape($romName)) \(([\d\.]+) MB" | Select-Object -Last 1
-        if ($mLine -and $mLine.Matches.Count -gt 0) {
-            $totalRomMB = [double]$mLine.Matches[0].Groups[1].Value
-        }
-    }
-
+    # Parse expected ROM MB from live_orchestrator.log (matches both Streaming X MB / Y MB and legacy Downloading (Y MB))
     $curBytes = if (Test-Path $romPath) { (Get-Item $romPath).Length } else { 0L }
     $curMB = [Math]::Round($curBytes / 1MB, 2)
+    $totalRomMB = 2789.7
+    $shaVerifiedRom = $false
+    if (Test-Path $orchLog) {
+        $tailScan = Get-Content $orchLog -Tail 120
+        $mStream = $tailScan | Select-String -Pattern "Streaming $([regex]::Escape($romName)) from [\d\.]+ MB / ([\d\.]+) MB|Downloading $([regex]::Escape($romName)) \(([\d\.]+) MB" | Select-Object -Last 1
+        if ($mStream -and $mStream.Matches.Count -gt 0) {
+            $g1 = $mStream.Matches[0].Groups[1].Value
+            $g2 = $mStream.Matches[0].Groups[2].Value
+            $valStr = if ($g1) { $g1 } else { $g2 }
+            if ($valStr) { $totalRomMB = [double]$valStr }
+        }
+        if (($tailScan -join "`n") -match "100% SHA-256 MATCH:\s*$([regex]::Escape($romName))|Verified ROM ready at:.*$([regex]::Escape($romName))") {
+            $shaVerifiedRom = $true
+            if ($curMB -gt 100) { $totalRomMB = $curMB }
+        }
+    }
     $instSpeed = if ($curBytes -ge $prevBytes -and $prevBytes -gt 0) { (($curBytes - $prevBytes) / 1MB) / $dt } else { 0.0 }
     if ($instSpeed -gt 0) {
         $smoothSpeed = if ($smoothSpeed -le 0.01) { $instSpeed } else { ($smoothSpeed * 0.65) + ($instSpeed * 0.35) }
@@ -69,9 +77,9 @@ while ($true) {
     $prevBytes = $curBytes
     $prevTime = $nowUtc
 
-    $pct = [Math]::Min(100.0, [Math]::Round(($curMB / [Math]::Max(1.0, $totalRomMB)) * 100.0, 2))
+    $pct = if ($shaVerifiedRom) { 100.0 } else { [Math]::Min(100.0, [Math]::Round(($curMB / [Math]::Max(1.0, $totalRomMB)) * 100.0, 2)) }
     $remMB = [Math]::Max(0.0, $totalRomMB - $curMB)
-    $etaStr = if ($pct -ge 99.95) { "00m 00s (Complete)" } elseif ($smoothSpeed -gt 0.05) {
+    $etaStr = if ($shaVerifiedRom -or $pct -ge 99.98) { "00m 00s (Complete)" } elseif ($smoothSpeed -gt 0.05) {
         $etaSec = [int]($remMB / $smoothSpeed)
         "{0:D2}m {1:D2}s" -f ([int]($etaSec / 60)), ($etaSec % 60)
     } else { "Calculating..." }
@@ -129,8 +137,8 @@ while ($true) {
 
     $doneAll = $false
     if (Test-Path $orchLog) {
-        $lastFew = (Get-Content $orchLog -Tail 5) -join "`n"
-        if ($lastFew -match "ALL_CLOUD_WORK_AND_TEARDOWN_100_PERCENT_COMPLETE" -and $pct -ge 99.9) {
+        $lastFew = (Get-Content $orchLog -Tail 40) -join "`n"
+        if (($lastFew -match "Verified ROM ready at:.*$([regex]::Escape($romName))" -or $lastFew -match "ALL_CLOUD_WORK_AND_TEARDOWN_100_PERCENT_COMPLETE") -and ($shaVerifiedRom -or $pct -ge 99.9)) {
             $doneAll = $true
             $lines.Add("========================================================================================")
             $lines.Add(" [100% COMPLETE] ALL 4 DELIVERABLES DOWNLOADED, SHA-256 VERIFIED & VM STOPPED!")
