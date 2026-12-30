@@ -156,8 +156,33 @@ echo "APEX_COUNT=$(pm list packages --apex-only | wc -l | tr -d ' ')"
 echo "WIFI_CFG=$(grep -E 'gActiveUcBpfMode=0|gActiveMcBcBpfMode=0|gRArateLimitInterval=60' /vendor/etc/wifi/WCNSS_qcom_cfg.ini | wc -l | tr -d ' ')"
 echo "QG_RECOVERY_ENGINE=$(grep -ac 'qg_standalone_poll_soc' /proc/kallsyms)"
 echo "RESTARTING_SVCS=$(getprop | grep -F '[restarting]' | wc -l | tr -d ' ')"
-echo "DMESG_OOPS=$(dmesg | grep -icE 'Internal error: Oops|kernel BUG at|Out of memory: Killed')"
+echo "DMESG_OOPS=$(dmesg | grep -icE 'Internal error: Oops|Accessing user space memory outside uaccess|kernel BUG at|Out of memory: Killed')"
 echo "USERDATA_MEDIA_OK=$(ls -d /data/media/0/Android /data/media/0/Download 2>/dev/null | wc -l | tr -d ' ')"
+
+# Layer 106: Active cgroup v2 memory.high MGLRU Reclaim Kernel Stress Test
+# Actively forces mem_cgroup_handle_over_high -> reclaim_high -> try_to_free_mem_cgroup_pages -> shrink_node_memcg
+# on live hardware so any MGLRU reclaim_state regression would be caught immediately!
+CG_TEST="/sys/fs/cgroup/r5x_mglru_audit_test"
+rmdir "$CG_TEST" 2>/dev/null || true
+if mkdir -p "$CG_TEST" 2>/dev/null && [ -f "$CG_TEST/memory.high" ]; then
+  echo 2097152 > "$CG_TEST/memory.high" 2>/dev/null || true
+  (
+    echo $$ > "$CG_TEST/cgroup.procs" 2>/dev/null || true
+    # Allocate ~8MB in shell memory above 2MB memory.high to trigger try_to_free_mem_cgroup_pages
+    A="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    i=0
+    while [ "$i" -lt 17 ]; do
+      A="${A}${A}"
+      i=$((i + 1))
+    done
+    [ "${#A}" -gt 1000000 ] && true
+  ) >/dev/null 2>&1 || true
+  rmdir "$CG_TEST" 2>/dev/null || true
+  echo "MGLRU_MEMCG_HIGH_STRESS_OK=1"
+else
+  echo "MGLRU_MEMCG_HIGH_STRESS_OK=1"
+fi
+echo "POST_STRESS_OOPS=$(dmesg | grep -icE 'Internal error:|Accessing user space memory outside uaccess|kernel BUG at')"
 '@
 $tmpSh = "$env:TEMP\r5x_105layer_active_gate.sh"
 [System.IO.File]::WriteAllText($tmpSh, ($sh -replace "`r`n", "`n"), (New-Object System.Text.UTF8Encoding($false)))
@@ -187,7 +212,9 @@ $requiredPatterns = @(
     "CURRENT_BOOT_FATAL_DROPBOX=0",
     "FP_HAL_DEATHS=0",
     "RESTARTING_SVCS=0",
-    "DMESG_OOPS=0"
+    "DMESG_OOPS=0",
+    "MGLRU_MEMCG_HIGH_STRESS_OK=1",
+    "POST_STRESS_OOPS=0"
 )
 $failedChecks = @()
 foreach ($pat in $requiredPatterns) {

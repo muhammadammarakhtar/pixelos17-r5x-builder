@@ -1061,6 +1061,106 @@ def heal_libbinder_vm_headroom(work_dir: pathlib.Path) -> None:
     print("[AUTO-HEAL BINDER 4MB HEADROOM] Patched ProcessState.cpp (4MB 64-bit / 2MB 32-bit Binder mmap headroom)!")
 
 
+def heal_kernel_mglru_memcg_reclaim_state(work_dir: pathlib.Path) -> None:
+    """
+    Permanently prevent Linux 4.14 MGLRU (CONFIG_LRU_GEN) NULL-pointer kernel panics
+    ('shrink_node_memcg+0x110 -> set_mm_walk: current->reclaim_state->mm_walk' when
+    Android 17+ cgroup v2 memory.high triggers mem_cgroup_handle_over_high ->
+    reclaim_high -> try_to_free_mem_cgroup_pages with current->reclaim_state == NULL).
+    """
+    vm_p = work_dir / "kernel/realme/r5x/mm/vmscan.c"
+    if not vm_p.is_file():
+        fail(f"Missing {vm_p}")
+    txt = vm_p.read_text(encoding="utf-8")
+    if "current->reclaim_state ? current->reclaim_state->mm_walk : NULL;" in txt and "struct reclaim_state *rs = current->reclaim_state;" in txt:
+        print("[KERNEL MGLRU MEMCG RECLAIM_STATE GATE] kernel/realme/r5x/mm/vmscan.c verified panic-proof.")
+        return
+
+    t_set = (
+        "static struct lru_gen_mm_walk *set_mm_walk(struct pglist_data *pgdat)\n"
+        "{\n"
+        "\tstruct lru_gen_mm_walk *walk = current->reclaim_state->mm_walk;\n\n"
+        "\tif (pgdat && current_is_kswapd()) {\n"
+        "\t\tVM_WARN_ON_ONCE(walk);\n\n"
+        "\t\twalk = &pgdat->mm_walk;\n"
+        "\t} else if (!pgdat && !walk) {\n"
+        "\t\tVM_WARN_ON_ONCE(current_is_kswapd());\n\n"
+        "\t\twalk = kzalloc(sizeof(*walk), __GFP_HIGH | __GFP_NOMEMALLOC | __GFP_NOWARN);\n"
+        "\t}\n\n"
+        "\tcurrent->reclaim_state->mm_walk = walk;\n\n"
+        "\treturn walk;\n"
+        "}\n\n"
+        "static void clear_mm_walk(void)\n"
+        "{\n"
+        "\tstruct lru_gen_mm_walk *walk = current->reclaim_state->mm_walk;\n\n"
+        "\tVM_WARN_ON_ONCE(walk && memchr_inv(walk->nr_pages, 0, sizeof(walk->nr_pages)));\n"
+        "\tVM_WARN_ON_ONCE(walk && memchr_inv(walk->mm_stats, 0, sizeof(walk->mm_stats)));\n\n"
+        "\tcurrent->reclaim_state->mm_walk = NULL;\n\n"
+        "\tif (!current_is_kswapd())\n"
+        "\t\tkfree(walk);\n"
+        "}"
+    )
+    r_set = (
+        "static struct lru_gen_mm_walk *set_mm_walk(struct pglist_data *pgdat)\n"
+        "{\n"
+        "\tstruct reclaim_state *rs = current->reclaim_state;\n"
+        "\tstruct lru_gen_mm_walk *walk = rs ? rs->mm_walk : NULL;\n\n"
+        "\tif (pgdat && current_is_kswapd()) {\n"
+        "\t\tVM_WARN_ON_ONCE(walk);\n\n"
+        "\t\twalk = &pgdat->mm_walk;\n"
+        "\t} else if (!pgdat && !walk && rs) {\n"
+        "\t\tVM_WARN_ON_ONCE(current_is_kswapd());\n\n"
+        "\t\twalk = kzalloc(sizeof(*walk), __GFP_HIGH | __GFP_NOMEMALLOC | __GFP_NOWARN);\n"
+        "\t}\n\n"
+        "\tif (rs)\n"
+        "\t\trs->mm_walk = walk;\n\n"
+        "\treturn walk;\n"
+        "}\n\n"
+        "static void clear_mm_walk(void)\n"
+        "{\n"
+        "\tstruct reclaim_state *rs = current->reclaim_state;\n"
+        "\tstruct lru_gen_mm_walk *walk = rs ? rs->mm_walk : NULL;\n\n"
+        "\tif (!walk)\n"
+        "\t\treturn;\n\n"
+        "\tVM_WARN_ON_ONCE(memchr_inv(walk->nr_pages, 0, sizeof(walk->nr_pages)));\n"
+        "\tVM_WARN_ON_ONCE(memchr_inv(walk->mm_stats, 0, sizeof(walk->mm_stats)));\n\n"
+        "\tif (rs)\n"
+        "\t\trs->mm_walk = NULL;\n\n"
+        "\tif (!current_is_kswapd())\n"
+        "\t\tkfree(walk);\n"
+        "}"
+    )
+    t_ev = "\tputback_inactive_pages(lruvec, &list);\n\n\twalk = current->reclaim_state->mm_walk;"
+    r_ev = "\tputback_inactive_pages(lruvec, &list);\n\n\twalk = current->reclaim_state ? current->reclaim_state->mm_walk : NULL;"
+    t_mc = (
+        "\tpsi_memstall_enter(&pflags);\n"
+        "\tnoreclaim_flag = memalloc_noreclaim_save();\n\n"
+        "\tnr_reclaimed = do_try_to_free_pages(zonelist, &sc);\n\n"
+        "\tmemalloc_noreclaim_restore(noreclaim_flag);\n"
+        "\tpsi_memstall_leave(&pflags);"
+    )
+    r_mc = (
+        "\tpsi_memstall_enter(&pflags);\n"
+        "\tnoreclaim_flag = memalloc_noreclaim_save();\n"
+        "\t{\n"
+        "\t\tstruct reclaim_state reclaim_state = {};\n"
+        "\t\tstruct reclaim_state *old_rs = current->reclaim_state;\n"
+        "\t\tif (!old_rs)\n"
+        "\t\t\tcurrent->reclaim_state = &reclaim_state;\n"
+        "\t\tnr_reclaimed = do_try_to_free_pages(zonelist, &sc);\n"
+        "\t\tif (!old_rs)\n"
+        "\t\t\tcurrent->reclaim_state = NULL;\n"
+        "\t}\n"
+        "\tmemalloc_noreclaim_restore(noreclaim_flag);\n"
+        "\tpsi_memstall_leave(&pflags);"
+    )
+    if t_set not in txt or t_ev not in txt or t_mc not in txt:
+        fail("kernel/realme/r5x/mm/vmscan.c MGLRU reclaim_state pattern mismatch!")
+    txt = txt.replace(t_set, r_set, 1).replace(t_ev, r_ev, 1).replace(t_mc, r_mc, 1)
+    vm_p.write_text(txt, encoding="utf-8", newline="\n")
+    print("[AUTO-HEAL KERNEL MGLRU] Patched kernel/realme/r5x/mm/vmscan.c cgroup v2 memory.high reclaim_state NULL dereference!")
+
+
 def main() -> int:
     work_dir = pathlib.Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else pathlib.Path.cwd()
     heal_camera_service(work_dir)
@@ -1070,7 +1170,8 @@ def main() -> int:
     heal_cp4a_aconfig_flags_with_bp(work_dir)
     heal_linux414_native_zygote_and_webview(work_dir)
     heal_libbinder_vm_headroom(work_dir)
-    print("[QPR2 BINDER, NATIVE-ZYGOTE CHROME/WEBVIEW FALLBACK, CP4A ACONFIG & RECOVERY TELEMETRY GATE 100% PASSED]")
+    heal_kernel_mglru_memcg_reclaim_state(work_dir)
+    print("[QPR2 BINDER, NATIVE-ZYGOTE CHROME/WEBVIEW FALLBACK, CP4A ACONFIG, MGLRU KERNEL & RECOVERY TELEMETRY GATE 100% PASSED]")
     return 0
 
 

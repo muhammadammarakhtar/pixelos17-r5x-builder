@@ -185,6 +185,14 @@ def main() -> int:
         fail("Recovery UI binary missing V2 real-time 1 Hz live Coulomb+OCV battery % (+mA/V/C) telemetry & exact-second YYYY-MM-DD HH:MM:SS clock!")
     print("[RECOVERY REAL-TIME V2 TELEMETRY GATE PASSED] Top-Left YYYY-MM-DD HH:MM:SS + Top-Right Live Dynamic %/mA/V/C Battery Telemetry verified!")
 
+    # Gate: Kernel MGLRU cgroup v2 memory.high reclaim_state NULL-deref eradication in mm/vmscan.c
+    vmscan_p = prod.parents[3] / "kernel" / "realme" / "r5x" / "mm" / "vmscan.c"
+    if vmscan_p.is_file():
+        vmt = vmscan_p.read_text(encoding="utf-8", errors="ignore")
+        if "= current->reclaim_state->mm_walk;" in vmt or "current->reclaim_state->mm_walk =" in vmt:
+            fail("kernel/realme/r5x/mm/vmscan.c still contains unguarded current->reclaim_state->mm_walk (panics on cgroup v2 memory.high reclaim)!")
+        print("[KERNEL MGLRU CGROUP V2 MEMORY.HIGH PANIC-PROOF GATE PASSED] mm/vmscan.c verified!")
+
     b_boot = check_boot_img(prod / "boot.img", expect_rec_dtbo=False)
     b_rec = check_boot_img(prod / "recovery.img", expect_rec_dtbo=True)
     if b_boot != b_rec:
