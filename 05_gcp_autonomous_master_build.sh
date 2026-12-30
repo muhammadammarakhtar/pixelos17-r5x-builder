@@ -517,15 +517,15 @@ ui_print() { echo "ui_print $1" > "$OUTFD"; echo "ui_print" > "$OUTFD"; }
 ui_print "=== PixelOS Android 17 Recovery + vbmeta Updater (r5x) ==="
 mkdir -p /tmp/pos17_rec
 unzip -o "$ZIPFILE" recovery.img vbmeta.img -d /tmp/pos17_rec || exit 1
-EXP_VB=$(sha256sum /tmp/pos17_rec/vbmeta.img | awk '{print $1}')
-EXP_RC=$(sha256sum /tmp/pos17_rec/recovery.img | awk '{print $1}')
+EXP_VB=$(sha256sum /tmp/pos17_rec/vbmeta.img | cut -d' ' -f1)
+EXP_RC=$(sha256sum /tmp/pos17_rec/recovery.img | cut -d' ' -f1)
 VB_LEN=$(wc -c < /tmp/pos17_rec/vbmeta.img | tr -d ' ')
 RC_LEN=$(wc -c < /tmp/pos17_rec/recovery.img | tr -d ' ')
 dd if=/tmp/pos17_rec/vbmeta.img of=/dev/block/bootdevice/by-name/vbmeta bs=4096 || exit 1
 dd if=/tmp/pos17_rec/recovery.img of=/dev/block/bootdevice/by-name/recovery bs=1048576 || exit 1
 sync
-GOT_VB=$(head -c "$VB_LEN" /dev/block/bootdevice/by-name/vbmeta | sha256sum | awk '{print $1}')
-GOT_RC=$(head -c "$RC_LEN" /dev/block/bootdevice/by-name/recovery | sha256sum | awk '{print $1}')
+GOT_VB=$(head -c "$VB_LEN" /dev/block/bootdevice/by-name/vbmeta | sha256sum | cut -d' ' -f1)
+GOT_RC=$(head -c "$RC_LEN" /dev/block/bootdevice/by-name/recovery | sha256sum | cut -d' ' -f1)
 rm -rf /tmp/pos17_rec
 [ "$EXP_VB" = "$GOT_VB" ] && [ "$EXP_RC" = "$GOT_RC" ] || { ui_print "ERROR: Partition read-back SHA-256 mismatch!"; exit 1; }
 ui_print "=== Recovery + vbmeta Updated & SHA-256 Read-Back Verified! ==="
