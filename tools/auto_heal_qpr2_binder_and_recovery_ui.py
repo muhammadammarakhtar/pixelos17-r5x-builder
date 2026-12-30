@@ -851,7 +851,9 @@ def heal_linux414_native_zygote_and_webview(work_dir: pathlib.Path) -> None:
             "                    userId, callingUid, callingPid);\n"
             "            if (sibInfo != null && sibInfo.serviceInfo != null\n"
             "                    && (sibInfo.serviceInfo.flags & ServiceInfo.FLAG_NATIVE_SERVICE) == 0) {\n"
-            "                nativeOnlyAlias = origComp;\n"
+            "                nativeOnlyAlias = (isBindExternal && callingPackage != null)\n"
+            "                        ? new ComponentName(callingPackage, origComp.getClassName())\n"
+            "                        : origComp;\n"
             "                service.setComponent(javaSiblingComp);\n"
             '                Slog.i(TAG_SERVICE, "Remapped NativeOnly service to Java Zygote sibling: "\n'
             '                        + origComp + " -> " + javaSiblingComp);\n'
