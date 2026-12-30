@@ -588,10 +588,11 @@ strings "${VEND_ROOT}/bin/hw/android.hardware.biometrics.fingerprint-service.r5x
   fail "Flashed fingerprint-service.r5x missing clean-wipe TrustZone preEnroll challenge readiness retry!"
 echo "  [PASS] ro.frp.pst (/dev/block/bootdevice/by-name/frp) & clean-wipe preEnroll readiness retry verified!"
 
-echo "[GATE 24/24] Verifying flashed boot & recovery kernels carry MGLRU cgroup v2 memory.high NULL-deref panic fix (Clang r563880c)..."
-BOOT_KVER_LINE=$(strings /dev/block/bootdevice/by-name/boot | grep -m 1 "^Linux version 4\.14\." || true)
-REC_KVER_LINE=$(strings /dev/block/bootdevice/by-name/recovery | grep -m 1 "^Linux version 4\.14\." || true)
-echo "${BOOT_KVER_LINE}" | grep -q "r563880c" || fail "Flashed boot partition kernel missing Clang r563880c banner: ${BOOT_KVER_LINE}"
+echo "[GATE 24/24] Verifying flashed boot & recovery Image.gz kernels carry MGLRU cgroup v2 memory.high panic fix (Clang r563880c)..."
+BOOT_KVER_LINE=$(dd if=/dev/block/bootdevice/by-name/boot bs=4096 skip=1 count=6144 2>/dev/null | gzip -dc 2>/dev/null | strings | grep -m 1 "^Linux version 4\.14\." || true)
+REC_KVER_LINE=$(dd if=/dev/block/bootdevice/by-name/recovery bs=4096 skip=1 count=6144 2>/dev/null | gzip -dc 2>/dev/null | strings | grep -m 1 "^Linux version 4\.14\." || true)
+echo "${BOOT_KVER_LINE}" | grep -q "r563880c" || fail "Flashed boot partition Image.gz kernel missing Clang r563880c banner: '${BOOT_KVER_LINE}'"
+echo "${REC_KVER_LINE}" | grep -q "r563880c" || fail "Flashed recovery partition Image.gz kernel missing Clang r563880c banner: '${REC_KVER_LINE}'"
 if echo "${BOOT_KVER_LINE}" | grep -q "g7e5cc288d638"; then
   fail "Flashed boot partition still carries pre-fix kernel g7e5cc288d638 (vulnerable to shrink_node_memcg+0x110 MGLRU memory.high panic)!"
 fi
