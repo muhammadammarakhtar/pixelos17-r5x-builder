@@ -71,7 +71,7 @@ echo "CPU_CORES_ONLINE=$(nproc --all)"
 echo "GPU_MODEL=$(cat /sys/class/kgsl/kgsl-3d0/gpu_model 2>/dev/null | tr -d ' \r\n')"
 echo "CRYPTO_STATE=$(getprop ro.crypto.state)"
 echo "ZRAM_ACTIVE=$(grep -c 'zram0' /proc/swaps)"
-echo "DATA_FREE_MB=$(df -m /data | tail -n 1 | awk '{print $4}')"
+echo "DATA_FREE_MB=$(df -k /data 2>/dev/null | tail -n 1 | awk '{printf "%d", $4/1024}')"
 echo "KFENCE=$(ls -d /sys/kernel/debug/kfence 2>/dev/null || echo ABSENT_GOOD)"
 echo "PSTORE=$(mount | grep -c pstore)"
 echo "CGROUP_PSI=$(ls /sys/fs/cgroup/memory.pressure /sys/fs/cgroup/cpu.pressure 2>/dev/null | wc -l | tr -d ' ')"
@@ -192,7 +192,7 @@ else
   SS_BINDER_KB=0
 fi
 echo "SYSTEM_SERVER_BINDER_MMAP_KB=${SS_BINDER_KB}"
-BINDER_ALLOC_FAILS=$(dmesg | grep -cF 'binder_alloc_buf')
+BINDER_ALLOC_FAILS=$(dmesg | grep -cE 'binder_alloc_buf size.*failed|no address space')
 echo "BINDER_ALLOC_FAILS=${BINDER_ALLOC_FAILS}"
 IUCE_DENIALS=$(dmesg | grep -cF 'vendor.qti.ims.uceaidlservice.IUceService')
 echo "IUCE_SELINUX_DENIALS=${IUCE_DENIALS}"
